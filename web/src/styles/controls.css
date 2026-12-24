@@ -1,0 +1,189 @@
+.menu {
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  background: #2b2b2b;
+  clip-path: var(--step);
+  color: var(--on);
+}
+.menu [role="listbox"] {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-color: #5c5c5a transparent;
+  scrollbar-width: thin;
+}
+.menu [role="option"] {
+  display: grid;
+  padding: 8px 14px 9px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.menu b {
+  font-weight: 600;
+}
+.menu small {
+  overflow: hidden;
+  color: var(--on-quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 13px;
+  border-radius: 99px;
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.picker:hover,
+.picker[aria-expanded="true"] {
+  background: var(--soft-hover);
+}
+.picker > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-arrow {
+  flex: none;
+  width: 10px;
+  height: 6px;
+  background: currentColor;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 2px,
+    8px 2px,
+    8px 4px,
+    6px 4px,
+    6px 6px,
+    4px 6px,
+    4px 4px,
+    2px 4px,
+    2px 2px,
+    0 2px
+  );
+}
+[aria-expanded="true"] > .picker-arrow {
+  transform: scaleY(-1);
+}
+.picker-menu {
+  position: fixed;
+  width: max-content;
+  min-width: 300px;
+  max-width: 356px;
+  animation: open-down 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.picker-menu.up {
+  animation-name: open-up;
+}
+@keyframes open-down {
+  from {
+    transform: translateY(-8px);
+  }
+}
+@keyframes open-up {
+  from {
+    transform: translateY(8px);
+  }
+}
+.picker-menu .active {
+  background: #3a3a3a;
+}
+.picker-menu [aria-selected="true"],
+.menu [role="option"]:active {
+  background: var(--on);
+  color: var(--ink);
+}
+.picker-menu [aria-selected="true"] small,
+.menu [role="option"]:active small {
+  color: var(--body);
+}
+.picker-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 14px 8px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.effort {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.effort-name {
+  font-weight: 600;
+  font-size: 14.5px;
+  line-height: 1.3;
+}
+.effort-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 2px;
+  cursor: pointer;
+}
+.effort-bar i {
+  width: 16px;
+  height: calc(4px + 4px * var(--level));
+  background: #5c5c5a;
+}
+.effort-bar i:nth-child(1) {
+  --level: 1;
+}
+.effort-bar i:nth-child(2) {
+  --level: 2;
+}
+.effort-bar i:nth-child(3) {
+  --level: 3;
+}
+.effort-bar i:nth-child(4) {
+  --level: 4;
+}
+.effort-bar i:nth-child(5) {
+  --level: 5;
+}
+.effort-bar i.full {
+  background: var(--on);
+}
+.effort-bar i:hover,
+.effort-bar i:has(~ i:hover) {
+  background: var(--on-quiet);
+}
+
+.mic,
+.round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+}
+.mic canvas {
+  width: 26px;
+  height: 26px;
+}
+.mic:hover,
+.round:hover {
+  background: var(--soft-hover);
+}
+.mic[aria-pressed="true"] {
+  background: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picker-menu {
+    animation: none;
+  }
+}
