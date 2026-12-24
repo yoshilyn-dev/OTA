@@ -37,7 +37,11 @@ type Session = {
 
 const createFake = () => {
   const sessions: Session[] = [];
-  const fake = { sessions, checkPlan: async () => {} };
+  const fake = {
+    sessions,
+    checkPlan: async () => {},
+    usage: async (): Promise<unknown> => null,
+  };
   const open = (options: Options) => {
     const waiting: unknown[] = [];
     let wake: (() => void) | undefined;
@@ -101,7 +105,7 @@ const createFake = () => {
     };
   };
   return Object.assign(fake, {
-    claude: { open } as unknown as Props['claude'],
+    claude: { open, usage: () => fake.usage() } as unknown as Props['claude'],
   });
 };
 
@@ -507,13 +511,113 @@ describe('createBoards', () => {
     await settled(['1 todo waiting']);
     await later();
     expect(fake.sessions).toHaveLength(1);
-    expect((await boards.read(project)).resting).toEqual({
+    expect((await boards.read(project)).limit).toEqual({
       used: 84,
       until: until_ * 1000,
+      state: 'resting',
     });
     flow = { ...flow, pauseAt: 90 };
     await boards.refresh(project);
     await at('project-manager');
+  });
+
+  const spend = (utilization: number) => {
+    const resets_at = new Date(Date.now() + 3_600_000).toISOString();
+    const usage = vi.fn(async () => ({
+      rate_limits: { five_hour: { utilization, resets_at } },
+    }));
+    fake.usage = usage;
+    return usage;
+  };
+
+  it('knows your limit before any agent has worked', async () => {
+    const usage = spend(86);
+    await boards.read(project);
+    await until(() => shown?.limit?.state === 'resting');
+    await boards.create({ project, text: 'One' });
+    await later();
+    expect(fake.sessions).toHaveLength(0);
+    await boards.read(project);
+    expect(usage).toHaveBeenCalledOnce();
+  });
+
+  it('goes on past your level when you say so', async () => {
+    spend(86);
+    await boards.read(project);
+    await until(() => shown?.limit);
+    await boards.create({ project, text: 'One' });
+    await boards.goPast(project);
+    await at('translator');
+    expect((await boards.read(project)).limit?.state).toBe('past');
+  });
+
+  it('starts by itself when the limit starts over, at the normal level', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      spend(86);
+      await boards.read(project);
+      await until(() => shown?.limit);
+      await boards.goPast(project);
+      flow = { ...flow, atOnce: 1 };
+      await boards.create({ project, text: 'One' });
+      await boards.create({ project, text: 'Two' });
+      await at('translator');
+      spend(100);
+      await vi.advanceTimersByTimeAsync(6 * 60_000);
+      await boards.read(project);
+      await until(() => shown?.limit?.state === 'full');
+      (await at('translator')).hand(SPEC);
+      await settled(['1 todo waiting', '2 spec waiting']);
+      expect(fake.sessions).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(3_606_000);
+      await until(() => fake.sessions.length === 2);
+      spend(86);
+      await boards.read(project);
+      await until(() => shown?.limit?.state === 'resting');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not go on when all is used', async () => {
+    spend(100);
+    await boards.read(project);
+    await until(() => shown?.limit?.state === 'full');
+    await boards.create({ project, text: 'One' });
+    await boards.goPast(project);
+    await later();
+    expect(fake.sessions).toHaveLength(0);
+  });
+
+  it('trusts an agent over an older answer about the usage', async () => {
+    let answer = (_: unknown) => {};
+    fake.usage = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    await boards.read(project);
+    await boards.create({ project, text: 'One' });
+    const resetsAt = Math.round(Date.now() / 1000) + 3600;
+    const rate_limit_info = { status: 'rejected', resetsAt };
+    (await at('translator')).send({
+      type: 'rate_limit_event',
+      rate_limit_info,
+    });
+    await until(() => shown?.limit?.state === 'full');
+    const resets_at = new Date(resetsAt * 1000).toISOString();
+    answer({ rate_limits: { five_hour: { utilization: 60, resets_at } } });
+    await later();
+    expect((await boards.read(project)).limit?.state).toBe('full');
+  });
+
+  it('still opens the board when the usage cannot be read', async () => {
+    const told = vi.spyOn(console, 'error').mockReturnValue();
+    fake.usage = async () => {
+      throw new Error('offline');
+    };
+    expect((await boards.read(project)).limit).toBeNull();
+    await until(() => told.mock.calls.length);
+    told.mockRestore();
   });
 
   it('waits when the limit cuts an agent off', async () => {

@@ -99,6 +99,13 @@ export const saidSchema = z.object({
 });
 export type SaidSchema = z.infer<typeof saidSchema>;
 
+export type LimitSchema = {
+  used: number;
+  until: number;
+  /** `past`: you chose to go on. `full`: Claude itself has stopped. */
+  state: 'near' | 'resting' | 'past' | 'full';
+};
+
 export type BoardSchema = {
   project: string;
   tickets: (TicketSchema & {
@@ -108,7 +115,7 @@ export type BoardSchema = {
   said: SaidSchema[];
   paused: boolean;
   copies: boolean;
-  resting: { used: number; until: number } | null;
+  limit: LimitSchema | null;
 };
 
 export type BoardMoodSchema = {

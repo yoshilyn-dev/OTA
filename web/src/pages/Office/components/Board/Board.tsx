@@ -3,6 +3,7 @@ import { type KeyboardEvent, useRef } from 'react';
 import { Pal } from '../Pal/Pal';
 import { Stage } from '../Stage/Stage';
 
+import { LimitNote } from './components/LimitNote/LimitNote';
 import { NoTeam } from './components/NoTeam/NoTeam';
 import { Ticket } from './components/Ticket/Ticket';
 import { useCheer } from './hooks/useCheer';
@@ -13,12 +14,13 @@ import { useBoardQuery } from '~/hooks/queries/boardQueries';
 import { useSetupQuery } from '~/hooks/queries/setupQueries';
 import { chooseMascot } from '~/utils/chooseMascot';
 import { describeNeed } from '~/utils/describeNeed';
-import { describeRest } from '~/utils/describeRest';
 import type { Selected } from '~/utils/filterSaid';
 import { findAgentOn } from '~/utils/findAgentOn';
 import type { BoardTicket } from '~/utils/findTicketOf';
+import { formatUntil } from '~/utils/formatUntil';
 import { listTickets } from '~/utils/listTickets';
 import type { SaidSchema, StepSchema } from '~shared/board';
+import { isResting } from '~shared/isResting';
 
 const NO_TICKETS: BoardTicket[] = [];
 const NOTHING_SAID: SaidSchema[] = [];
@@ -66,7 +68,21 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
     );
   }
 
-  const rest = describeRest(board);
+  const { paused } = board;
+  // The board is only sent again a moment after the limit has started over.
+  const limit =
+    board.limit && board.limit.until > Date.now() ? board.limit : null;
+  const restsUntil =
+    !paused && limit && isResting(limit)
+      ? formatUntil(limit.until, Date.now())
+      : '';
+  const listFirst = ({ after }: BoardTicket) =>
+    after.filter((other) =>
+      tickets.some((one) => one.id === other && UNBUILT.includes(one.step))
+    );
+  const next = tickets.filter(
+    (ticket) => ticket.state === 'waiting' && !listFirst(ticket).length
+  );
   const selectTicket = (id: number) =>
     onSelect(
       selected?.kind === 'ticket' && selected.id === id
@@ -94,7 +110,7 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
     );
   };
   const renderTicket = (ticket: BoardTicket) => {
-    const { id, state, after } = ticket;
+    const { id, state } = ticket;
     const agent = findAgentOn(ticket, board);
     const need = describeNeed(ticket, board.asks);
     return (
@@ -102,15 +118,8 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
         key={id}
         ticket={ticket}
         need={need}
-        waitsFor={
-          state === 'waiting'
-            ? after.filter((other) =>
-                tickets.some(
-                  (one) => one.id === other && UNBUILT.includes(one.step)
-                )
-              )
-            : []
-        }
+        waitsFor={state === 'waiting' ? listFirst(ticket) : []}
+        restsUntil={state === 'waiting' ? restsUntil : ''}
         selected={selected?.kind === 'ticket' && selected.id === id}
         onSelect={selectTicket}
       >
@@ -129,10 +138,18 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
       aria-label='Board'
       onKeyDown={handleKeyDown}
     >
-      {rest && (
+      {paused && (
         <p className='rest' role='status'>
-          {rest}
+          Paused. Nothing new starts until you resume.
         </p>
+      )}
+      {!paused && limit && (
+        <LimitNote
+          project={project}
+          limit={limit}
+          pauseAt={flow.pauseAt}
+          waiting={next.length}
+        />
       )}
       <Stage
         places={0}

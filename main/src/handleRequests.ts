@@ -108,6 +108,7 @@ export const handleRequests = (props: Props) => {
     listBoards: boards.list,
     readBoard: ({ project }) => boards.read(project),
     pauseBoard: (choice) => nothing(boards.pause(choice)),
+    continueBoard: ({ project }) => nothing(boards.goPast(project)),
     createTicket: boards.create,
     messageTicket: (message) => nothing(boards.message(message)),
     passTicket: (ticket) => nothing(boards.pass(ticket)),

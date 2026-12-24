@@ -122,6 +122,13 @@ export const createClaude = (track: Track) => {
     };
   };
 
+  const usage = (): Promise<unknown> =>
+    ask((q) =>
+      q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
+        skipBehaviors: true,
+      })
+    );
+
   const commands = async (cwd: string): Promise<CommandSchema[]> => {
     const all = await ask((q) => q.supportedCommands(), cwd);
     return all.map(({ name, description, argumentHint }) => ({
@@ -131,5 +138,5 @@ export const createClaude = (track: Track) => {
     }));
   };
 
-  return { open, account, signIn, models, commands };
+  return { open, account, signIn, models, usage, commands };
 };

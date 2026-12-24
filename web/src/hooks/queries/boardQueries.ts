@@ -43,6 +43,12 @@ export const usePauseBoard = () =>
       askOffice('pauseBoard', choice),
   });
 
+export const useContinueBoard = () =>
+  useMutation({
+    mutationFn: (board: RequestPayload<'continueBoard'>) =>
+      askOffice('continueBoard', board),
+  });
+
 export const useCreateTicket = () =>
   useMutation({
     mutationFn: (request: RequestPayload<'createTicket'>) =>

@@ -25,8 +25,10 @@ import {
   takeResult,
   tell,
 } from './flow';
+import { judgeLimit } from './judgeLimit';
 import type { Limit } from './readLimit';
 import { readRules } from './readRules';
+import { readUsage } from './readUsage';
 import {
   type SavedBoard,
   type SavedTicket,
@@ -43,6 +45,7 @@ import type {
   WorkStepSchema,
 } from '~shared/board';
 import type { RequestPayload } from '~shared/contract';
+import { isResting } from '~shared/isResting';
 import { nameAgent } from '~shared/nameAgent';
 
 type Words = Omit<SaidSchema, 'id' | 'at'>;
@@ -68,12 +71,13 @@ type Board = {
   mails: Map<number, number>;
   saving: Promise<void>;
   held: Map<number, string>;
+  pastUntil: number;
   shows?: NodeJS.Timeout;
 };
 
 type Props = {
   folder: string;
-  claude: Pick<ReturnType<typeof createClaude>, 'open'>;
+  claude: Pick<ReturnType<typeof createClaude>, 'open' | 'usage'>;
   asks: ReturnType<typeof createAsks>;
   agents: Pick<ReturnType<typeof createAgents>, 'list'>;
   setup: Pick<ReturnType<typeof createSetup>, 'readFlow'>;
@@ -84,6 +88,7 @@ type Props = {
 };
 
 const SHOW_AFTER = 60;
+const CHECK_AFTER = 5 * 60_000;
 const MOST_DONE = 30;
 const MOST_SAID = 300;
 const MOST_SAVED = 300;
@@ -115,16 +120,14 @@ export const createBoards = (props: Props) => {
   const ready = new Set<Board>();
   let limit: Limit | null = null;
   let limitTimer: NodeJS.Timeout | undefined;
+  let checkedAt = 0;
   let closing = false;
 
-  const findRest = ({ pauseAt }: FlowSchema): BoardSchema['resting'] => {
-    if (!limit || limit.until < Date.now()) return null;
-    const used = Math.round(limit.used * 100);
-    return used >= pauseAt ? { used, until: limit.until } : null;
-  };
+  const findLimit = ({ flow, pastUntil }: Board) =>
+    judgeLimit(limit, flow.pauseAt, pastUntil, Date.now());
 
   const describe = (board: Board): BoardSchema => {
-    const { saved, runs, flow } = board;
+    const { saved, runs } = board;
     const done = saved.tickets.filter(({ step }) => step === 'done');
     const old = new Set(done.slice(0, -MOST_DONE));
     return {
@@ -139,7 +142,7 @@ export const createBoards = (props: Props) => {
       said: saved.said.slice(-MOST_SAID),
       paused: saved.paused,
       copies: board.copies,
-      resting: findRest(flow),
+      limit: findLimit(board),
     };
   };
 
@@ -236,6 +239,7 @@ export const createBoards = (props: Props) => {
       mails: new Map(),
       saving: Promise.resolve(),
       held: new Map(),
+      pastUntil: 0,
     };
     // Nothing starts by itself when you open the app.
     const cut = saved.tickets.filter(
@@ -289,7 +293,7 @@ export const createBoards = (props: Props) => {
     while (
       !closing &&
       !board.saved.paused &&
-      !findRest(flow) &&
+      !isResting(findLimit(board)) &&
       countRuns() < flow.atOnce
     ) {
       const running = [...board.runs.values()];
@@ -322,6 +326,17 @@ export const createBoards = (props: Props) => {
       Math.max(0, next.until - Date.now()) + 5000
     );
     for (const board of ready) show(board);
+  };
+
+  /** Until an agent runs, only this tells how much you have used. */
+  const checkLimit = async () => {
+    if (Date.now() - checkedAt < CHECK_AFTER) return;
+    checkedAt = Date.now();
+    const before = limit;
+    const next = readUsage(await claude.usage());
+    if (!next || closing || limit !== before) return;
+    takeLimit(next);
+    goOn();
   };
 
   const deliver = (board: Board, run: Run, to: string, text: string) => {
@@ -423,11 +438,7 @@ export const createBoards = (props: Props) => {
       return change(board, work, next.said);
     }
     if (run.ended === 'pause') return edit(board, ticket, { state: 'waiting' });
-    if (
-      outcome.kind === 'failed' &&
-      limit?.used === 1 &&
-      findRest(board.flow)
-    ) {
+    if (outcome.kind === 'failed' && findLimit(board)?.state === 'full') {
       return edit(board, ticket, { state: 'waiting' });
     }
     if (run.ended === 'stop') return edit(board, ticket, STOPPED);
@@ -629,6 +640,13 @@ export const createBoards = (props: Props) => {
     await Promise.all([...board.runs.values()].map((run) => end(run, 'pause')));
   };
 
+  const goPast = async (project: string) => {
+    const board = await open(project);
+    board.pastUntil = limit?.until ?? 0;
+    show(board);
+    startWaiting(board);
+  };
+
   const list = async (): Promise<BoardMoodSchema[]> => {
     await openAll();
     return [...ready].map(({ saved, runs, asks: waiting }) => ({
@@ -646,6 +664,7 @@ export const createBoards = (props: Props) => {
     read: async (project: string) => {
       const board = await open(project);
       await refresh(board);
+      checkLimit().catch(console.error);
       return describe(board);
     },
     refresh: async (project: string) => {
@@ -676,6 +695,7 @@ export const createBoards = (props: Props) => {
     merge,
     discard,
     pause,
+    goPast,
     isTicketChat: (chatId: string) =>
       [...ready].some(({ saved }) =>
         saved.tickets.some(({ runs }) =>

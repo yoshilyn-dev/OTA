@@ -10,6 +10,7 @@ type Props = {
   ticket: BoardTicket;
   need: string;
   waitsFor: number[];
+  restsUntil: string;
   selected: boolean;
   onSelect: (ticket: number) => void;
   children: ReactNode;
@@ -19,6 +20,7 @@ export const Ticket = ({
   ticket,
   need,
   waitsFor,
+  restsUntil,
   selected,
   onSelect,
   children,
@@ -44,6 +46,9 @@ export const Ticket = ({
         {!done && back && <span className='ticket-note'>{back}</span>}
         {waitsFor.length > 0 && (
           <span className='ticket-note'>{`Waits for ${joinWords(waitsFor)}`}</span>
+        )}
+        {restsUntil && !waitsFor.length && (
+          <span className='ticket-note'>{`Waits until ${restsUntil}`}</span>
         )}
         {state === 'ready' && (
           <span className='ticket-note'>Passed. Waits for the others.</span>

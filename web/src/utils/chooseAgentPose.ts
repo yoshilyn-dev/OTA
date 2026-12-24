@@ -3,6 +3,7 @@ import { isWaitingForYou } from './isWaitingForYou';
 
 import type { Pose } from '~/constants/mascots';
 import type { BoardSchema } from '~shared/board';
+import { isResting } from '~shared/isResting';
 
 const AWAKE_FOR = 60_000;
 
@@ -13,7 +14,7 @@ export const chooseAgentPose = (
 ): Extract<Pose, 'ask' | 'work' | 'idle' | 'sleep'> => {
   if (isWaitingForYou(agent, board)) return 'ask';
   if (findTicketOf(agent, board)) return 'work';
-  if (board.paused || board.resting) return 'sleep';
+  if (board.paused || isResting(board.limit)) return 'sleep';
   const last = board.said.findLast(
     ({ from, to }) => from === agent || to === agent
   );

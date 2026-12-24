@@ -93,6 +93,7 @@ export const requestSchemas = {
   listBoards: z.undefined(),
   readBoard: projectSchema,
   pauseBoard: projectSchema.extend({ paused: z.boolean() }),
+  continueBoard: projectSchema,
   createTicket: projectSchema.extend({
     text: z.string().trim().min(1).max(50_000),
   }),
@@ -249,6 +250,7 @@ export type RequestResult = {
   listBoards: BoardMoodSchema[];
   readBoard: BoardSchema;
   pauseBoard: null;
+  continueBoard: null;
   createTicket: { ticket: number };
   messageTicket: null;
   passTicket: null;
