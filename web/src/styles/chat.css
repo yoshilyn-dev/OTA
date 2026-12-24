@@ -1,0 +1,598 @@
+.chat {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  height: 100%;
+}
+.chat-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 5px 16px;
+  padding: 16px 10px 10px 22px;
+}
+.chat-head h2 {
+  display: -webkit-box;
+  min-height: 28px;
+  overflow: hidden;
+  font-size: 28px;
+  line-height: 1;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.chat-head .button {
+  padding: 6px 14px;
+  font-size: 14px;
+}
+.chat-head p {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / 3;
+  gap: 0 14px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+.link {
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.link:hover {
+  color: var(--quiet);
+}
+
+.feed {
+  position: relative;
+  min-height: 0;
+}
+.feed-scroll {
+  scroll-padding: 24px 0 64px;
+  display: flex;
+  flex-direction: column-reverse;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--edge) transparent;
+  scrollbar-width: thin;
+}
+.feed-scroll:focus-visible {
+  outline-offset: -2px;
+}
+.feed-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 10px 10px 14px 22px;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  contain-intrinsic-size: auto 80px;
+  content-visibility: auto;
+}
+.to-end {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.you {
+  justify-self: end;
+  align-self: flex-end;
+  max-width: 84%;
+  padding: 9px 14px 10px;
+  background: var(--ink);
+  clip-path: var(--step);
+  color: var(--on);
+}
+.you p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.you .cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+}
+.you button {
+  margin-top: 6px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.you button:where(:hover) {
+  color: var(--on-quiet);
+}
+.you small {
+  display: block;
+  color: var(--on-quiet);
+}
+.note {
+  max-width: 60ch;
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+}
+
+.prose {
+  min-width: 0;
+  color: var(--ink);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.prose > * {
+  margin: 0 0 10px;
+}
+.prose > :last-child {
+  margin-bottom: 0;
+}
+.prose h3,
+.prose h4 {
+  margin-top: 18px;
+  font-weight: 600;
+  font-size: 18px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.prose h4 {
+  margin-top: 14px;
+  font-size: 15px;
+}
+.prose > :first-child {
+  margin-top: 0;
+}
+.prose ul,
+.prose ol {
+  padding-left: 22px;
+}
+.prose ul {
+  list-style: square;
+}
+.prose li {
+  margin: 3px 0;
+}
+.prose li > p {
+  margin: 0 0 6px;
+}
+.prose input[type="checkbox"] {
+  margin: 0 6px 0 0;
+  accent-color: var(--ink);
+}
+.prose blockquote {
+  padding-left: 14px;
+  border-left: 4px solid var(--edge);
+  color: var(--body);
+}
+.prose hr {
+  height: 1px;
+  border: 0;
+  background: var(--edge);
+}
+.prose a {
+  color: inherit;
+  text-decoration-color: var(--quiet);
+  text-underline-offset: 3px;
+}
+.prose a:hover {
+  text-decoration-color: currentColor;
+}
+.prose :where(:not(pre)) > code,
+.speaker-text code,
+.check-list code {
+  padding: 1px 5px 2px;
+  border-radius: 5px;
+  background: var(--soft);
+}
+.table {
+  overflow-x: auto;
+  scrollbar-color: var(--edge) transparent;
+  scrollbar-width: thin;
+}
+.table table {
+  border-collapse: collapse;
+}
+.table th,
+.table td {
+  min-width: 80px;
+  padding: 6px 18px 6px 0;
+  border-bottom: 1px solid var(--soft-hover);
+  text-align: left;
+  vertical-align: top;
+}
+.table th {
+  border-color: var(--quiet);
+  font-weight: 600;
+}
+.code {
+  position: relative;
+  margin: 10px 0;
+  background: var(--soft);
+  clip-path: var(--step);
+}
+.code pre {
+  padding: 14px 16px 15px;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  scrollbar-color: var(--edge) transparent;
+  scrollbar-width: thin;
+}
+.code :where(pre) code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding-right: 56px;
+}
+.code button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--soft);
+  color: var(--body);
+  font-weight: 500;
+  font-size: 13.5px;
+}
+.code button:where(:hover) {
+  background: var(--soft-hover);
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--quiet);
+  font-size: 14px;
+}
+.step {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 0;
+}
+.step-state {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 10px;
+  height: 10px;
+}
+.step-state.failed,
+.step-word {
+  color: var(--ink);
+}
+.step-word {
+  flex: none;
+  font-weight: 500;
+}
+.step-state.running::before {
+  width: 8px;
+  height: 8px;
+  background: var(--ink);
+  animation: breathe 1.2s ease-in-out infinite alternate;
+  content: "";
+}
+@keyframes breathe {
+  to {
+    opacity: 0.2;
+  }
+}
+.step-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.step-text code {
+  color: var(--body);
+}
+button.step:hover,
+button.step:hover code,
+button.step[aria-expanded="true"] {
+  color: var(--ink);
+}
+.step[aria-expanded="true"] .step-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.fold[aria-expanded="true"] .step-state {
+  transform: rotate(90deg);
+}
+.output,
+.change {
+  max-height: 320px;
+  margin: 4px 0 10px 18px;
+  padding: 12px 14px;
+  background: var(--soft);
+  clip-path: var(--step);
+  color: var(--body);
+  font-size: 12.5px;
+  overflow: auto;
+  scrollbar-color: var(--edge) transparent;
+  scrollbar-width: thin;
+}
+.output {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.change span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+.change .gone {
+  color: var(--quiet);
+  text-decoration: line-through;
+}
+.change .new {
+  background: var(--ink);
+  color: var(--on);
+}
+
+.ask {
+  padding: 16px 18px 18px;
+  background: var(--soft);
+  clip-path: var(--step);
+}
+.ask h3 {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 1.3;
+}
+.ask h3 + p {
+  margin-top: 2px;
+}
+.ask .prose {
+  margin-top: 10px;
+}
+.ask .code,
+.ask .prose :not(pre) > code {
+  background: var(--soft-hover);
+}
+.ask .code button {
+  background: var(--soft-hover);
+}
+.exactly {
+  max-height: 220px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--paper);
+  color: var(--ink);
+  outline-offset: -2px;
+  overflow: auto;
+  scrollbar-color: var(--edge) transparent;
+  scrollbar-width: thin;
+}
+.exactly pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.buttons + small {
+  display: block;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.refuse {
+  display: flex;
+  flex-basis: 100%;
+  align-items: flex-end;
+  gap: 8px;
+}
+.refuse textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 160px;
+  padding: 9px 13px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  resize: none;
+  field-sizing: content;
+}
+.refuse textarea::placeholder {
+  color: var(--quiet);
+}
+.ask fieldset fieldset + fieldset {
+  margin-top: 18px;
+}
+.ask legend {
+  padding: 0 0 6px;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 1.3;
+}
+.option {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  margin: 0 -8px;
+  padding: 6px 8px;
+}
+label.option:hover {
+  background: var(--soft-hover);
+}
+.option b {
+  color: var(--ink);
+  font-weight: 500;
+}
+.option small {
+  grid-column: 2;
+}
+.option input:not([type="text"]) {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 2px var(--ink);
+  appearance: none;
+}
+.option input[type="radio"] {
+  border-radius: 50%;
+}
+.option input:checked {
+  background: var(--ink) content-box;
+  padding: 4px;
+}
+.option input[type="checkbox"]:checked {
+  padding: 0;
+}
+.option input[type="text"] {
+  min-width: 0;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.option input[type="text"]::placeholder {
+  color: var(--quiet);
+}
+
+.composer-area {
+  min-width: 0;
+  padding: 0 2px 2px 14px;
+}
+.composer-area > .problem {
+  padding: 8px 8px 10px;
+}
+.status {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 60px;
+  padding: 0 8px;
+}
+.status [role="status"] {
+  padding-bottom: 8px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+.status .button {
+  margin: 0 0 8px auto;
+  padding: 6px 16px;
+}
+.composer {
+  position: relative;
+  padding: 12px 10px 10px 16px;
+  border-radius: 20px;
+  background: var(--soft);
+}
+.composer:focus-within,
+.composer.dropping {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: 176px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  caret-color: var(--ink);
+  color: var(--ink);
+  resize: none;
+  field-sizing: content;
+  scrollbar-color: var(--edge) transparent;
+  scrollbar-width: thin;
+}
+.composer textarea::placeholder {
+  color: var(--quiet);
+}
+.composer-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 6px;
+  margin-top: 6px;
+}
+.composer-row > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.composer-row > :first-child {
+  margin-right: auto;
+  margin-left: -8px;
+}
+.composer-row .button {
+  margin-left: 4px;
+}
+.toggle {
+  flex: none;
+  padding: 7px 13px;
+  border-radius: 99px;
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.toggle:hover {
+  background: var(--soft-hover);
+}
+.toggle[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on);
+}
+.commands {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  max-height: 290px;
+}
+/* The list covers it, and the feet would show in the gap. */
+.status:has(+ form .commands) {
+  visibility: hidden;
+}
+.commands [aria-selected="true"] {
+  background: #3a3a3a;
+}
+.commands i {
+  color: var(--on-quiet);
+  font: 400 13px / 1.3 var(--mono);
+}
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 12px;
+}
+.pictures li {
+  position: relative;
+}
+.pictures img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  background: var(--soft-hover);
+}
+.pictures [type="button"] {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-state.running::before {
+    animation: none;
+  }
+}
