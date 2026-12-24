@@ -30,6 +30,29 @@ it('takes a command line apart', () => {
   ]);
 });
 
+it('takes out what runs inside a word', () => {
+  expect(words('echo "a $(git push) b" && ls')).toEqual([
+    'git|push',
+    'echo|a $() b',
+    'ls',
+  ]);
+  expect(words('echo `git push`; ls $(pwd)')).toEqual([
+    'git|push',
+    'echo|$()',
+    'pwd',
+    'ls|$()',
+  ]);
+  expect(words('x -m "fix: \\`a\\` \\$(b)" && ls')).toEqual([
+    'x|-m|fix: `a` $(b)',
+    'ls',
+  ]);
+  expect(words(`echo '$(git push)'`)).toEqual(['echo|$(git push)']);
+});
+
+it('puts a command on two lines together', () => {
+  expect(words('git\\\n push && ls')).toEqual(['git|push', 'ls']);
+});
+
 it('leaves out comments', () => {
   expect(words("# Let's go; now\nnpm ci # it's fine\nls a#b")).toEqual([
     'npm|ci',

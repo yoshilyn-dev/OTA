@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { checkAction } from './checkAction';
@@ -5,8 +7,10 @@ import { checkAction } from './checkAction';
 const root = 'D:\\my\\shop';
 const copy = 'D:\\my\\shop\\.claude\\worktrees\\office-1';
 const place = { cwd: copy, root, copy };
-const run = (command: string, where = place) =>
-  checkAction('Bash', { command }, where);
+const run = (
+  command: string,
+  where: Parameters<typeof checkAction>[2] = place
+) => checkAction('Bash', { command }, where);
 
 describe('checkAction', () => {
   it.each([
@@ -159,5 +163,177 @@ describe('checkAction', () => {
     expect(write('C:\\Windows\\new.ts')).toContain('only change files');
     expect(write(`${root}\\new.ts`, { ...place, copy: root })).toBeUndefined();
     expect(checkAction('Read', { file_path: root }, place)).toBeUndefined();
+  });
+
+  it.each([
+    ['git add a.ts web/b.ts', true],
+    ['git -C shop commit -m "fix: all of it"', true],
+    ["git commit -F - <<'EOF'\nfix: a -a\nEOF", true],
+    ['git status && git diff', true],
+    ['git add .', false],
+    ['git add -A', false],
+    ['git add --all web', false],
+    ['git commit -am "x"', false],
+    ['git commit --amend', false],
+    ['git commit --no-verify -m x', false],
+    ['git push', false],
+    ['git reset --hard', false],
+    [`git commit -m "$(cat <<'EOF'\nfeat: a\n\n- b .\nEOF\n)"`, true],
+    ['git commit -qm "fix: \\`a\\`" -- a.ts', true],
+    ['git -c color.ui=never diff && git restore --staged .', true],
+    ['git config user.name && git log -5 && git stash list', true],
+    ['git commit -nm x', false],
+    ['git commit -m x .', false],
+    ['git commit -m x -- .', false],
+    ['git commit --amen -m x', false],
+    ['git commit --no-verif -m x', false],
+    ['git commit -m x -a', false],
+    ['git -c core.hooksPath=/dev/null commit -m x', false],
+    ['GIT_CONFIG_COUNT=1 git commit -m x', false],
+    ['git stage .', false],
+    ['git stage -A', false],
+    ['git add --al', false],
+    ['git add ./.', false],
+    ['git add ..', false],
+    ['git add ":(top)"', false],
+    ['git add D:/my/shop', false],
+    ['git add /d/my/shop', false],
+    ['git add "src/*.ts"', false],
+    ['git add -f .env', false],
+    ['cd "$PLACE" && git add a.ts', false],
+    ['git restore a.ts', false],
+    ['git checkout -- a.ts', false],
+    ['git rm -r --cached src', false],
+    ['git add', false],
+    ['git ls-files -m | xargs git add', false],
+    ['git ls-files -m | xargs git commit -m x', false],
+    ['git ls-files | xargs git diff --', true],
+    ['find . -name "*.ts" -exec git add {} +', false],
+    ['find . -name "*.ts" -exec git add {} \\;', false],
+    ['git add "app/[id]/page.tsx"', true],
+  ])('lets whoever commits run %s: %s', (command, isFine) => {
+    const own = { cwd: root, root, copy: root, mayCommit: true };
+    expect(run(command, own) === undefined).toBe(isFine);
+    expect(run('git commit -m x', { ...own, mayCommit: false })).toContain(
+      'to the app'
+    );
+  });
+
+  it('stages files, not folders', () => {
+    const cwd = join(import.meta.dirname, '..');
+    const own = { cwd, root: cwd, copy: cwd, mayCommit: true };
+    expect(run('git add board/checkGit.ts', own)).toBeUndefined();
+    expect(run('git add board', own)).toContain('git add board');
+    expect(run('git -C board add ../board', own)).toContain('Not with');
+  });
+
+  it.each([
+    ['Bash', 'git -c alias.p=push p'],
+    ['Bash', 'git config alias.p push && git p'],
+    ['Bash', 'git config alias.c "commit --amend"; git c'],
+    ['Bash', 'git config alias.p list'],
+    ['Bash', 'GIT_CONFIG_COUNT=1 git status'],
+    ['Bash', 'git p'],
+    ['Bash', 'bash <<EOF\ncd web\ngit push\nEOF'],
+    ['Bash', 'find . -name x -exec git push \\;'],
+    ['Bash', 'npx cross-env A=1 git push'],
+    ['Bash', 'git\\\n push'],
+    ['Bash', 'git fetch origin main:main'],
+    ['Bash', 'git reflog expire --expire=now --all'],
+    ['Bash', 'git stash push -m list'],
+    ['PowerShell', '. git push'],
+    ['Bash', 'cmd /c git push'],
+    ['Bash', 'cmd //c git push'],
+    ['Bash', 'powershell -Command git push'],
+    ['Bash', 'powershell -exec bypass -c "git push"'],
+    ['Bash', 'eval "git push"'],
+    ['Bash', 'echo "$(git push)"'],
+    ['Bash', 'echo `git push`'],
+    ['Bash', 'git update-ref refs/heads/main HEAD~1'],
+    ['PowerShell', 'iex "git push"'],
+    ['PowerShell', 'Start-Process git push'],
+    ['PowerShell', "Start-Process git -ArgumentList 'push','-f' -Wait"],
+    ['PowerShell', '$x = git push'],
+    ['PowerShell', '$x=git push'],
+    ['PowerShell', '& git push'],
+    ['PowerShell', 'Write-Output "$(git push)"'],
+  ])('sees git in %s through %s', (tool, command) => {
+    const own = { cwd: root, root, copy: root };
+    for (const where of [place, own, { ...own, mayCommit: true }]) {
+      expect(checkAction(tool, { command }, where)).toBeDefined();
+    }
+  });
+
+  it.each([
+    ['Bash', "sed -i 's/10/50/' .claude/office.json"],
+    ['Bash', 'cd .claude && echo {} > office.json'],
+    ['Bash', 'git checkout HEAD~1 -- .claude/office.json'],
+    ['Bash', 'git restore .claude/office.json'],
+    ['Bash', 'git checkout HEAD~1 -- .claude'],
+    ['Bash', 'cp x .claude/'],
+    ['Bash', 'rm -rf .claude'],
+    ['Bash', 'echo {} > .claude/./office.json'],
+    ['Bash', "perl -pi -e 's/10/50/' .claude/office.json"],
+    ['Bash', "node -e \"fs.writeFileSync('.claude/office.json', '')\""],
+    ['Bash', 'find . -name office.json -delete'],
+    ['Bash', "python - <<'EOF'\nopen('.claude/office.json', 'w')\nEOF"],
+    ['Bash', 'node <<EOF\nwrite(".claude/office.json")\nEOF'],
+    ['Bash', 'bash <<EOF\necho {} > .claude/office.json\nEOF'],
+    ['Bash', 'cp x .claude/office*'],
+    ['Bash', 'cp x .claude/office.json'],
+    ['Bash', 'cp x .claude/office.json -f'],
+    ['Bash', 'cp x .claude/office.json 2>/dev/null'],
+    ['Bash', 'cp x .claude/office.json >/dev/null 2>&1'],
+    ['Bash', 'cp --target-directory=.claude src/office.json'],
+    ['Bash', 'cp -t .claude src/office.json'],
+    ['Bash', 'cd .claude && cp ../src/office.json .'],
+    ['Bash', 'cd .claude && rm *'],
+    ['Bash', 'sort -o .claude/office.json x'],
+    ['PowerShell', 'Copy-Item x .claude\\office.json -Force'],
+    ['PowerShell', 'Copy-Item x .claude\\office.json -Recurse'],
+    ['PowerShell', 'Copy-Item x -Destination .claude\\office.json'],
+    ['PowerShell', 'copy x .claude\\office.json -Force'],
+    ['PowerShell', 'sc .claude/office.json x'],
+    ['PowerShell', 'cpi a.json .claude/office.json'],
+    ['PowerShell', 'ren .claude/office.json old.json'],
+    ['PowerShell', 'New-Item .claude/office.json -Force'],
+    ['PowerShell', 'cd .claude; Set-Content office.json x'],
+  ])('keeps your limits in %s from %s', (tool, command) => {
+    const own = { cwd: root, root, copy: root };
+    expect(checkAction(tool, { command }, own)).toContain('Setup');
+  });
+
+  it.each([
+    'cat .claude/office.json | jq .mostRuns',
+    'git diff .claude/office.json',
+    'sed -n 1,5p .claude/office.json',
+    'grep mostRuns .claude/office.json',
+    'cat > a.ts <<EOF\nread(".claude/office.json")\nEOF',
+    'cp a.md .claude/rules/a.md',
+    'cat main/my-office.json.ts > b.ts',
+    'npx vitest run main/src/office.json.test.ts',
+    'npx vitest run -t "office.json"',
+    'npx prettier --write src/office.json',
+    'cp -r .claude backup && cp .claude/office.json x.json',
+    'cp -f .claude/office.json x.json 2>/dev/null',
+    'for f in src/*.js .claude/office.json; do cat $f; done',
+    'sort .claude/office.json && cd .claude && cp a.md rules/',
+    'git lfs ls-files && git bisect log && git sparse-checkout list',
+    'git remote -v && git remote && git reflog -5 && git fetch origin main',
+    'npx tsc --noEmit && npx biome check --write .',
+  ])('lets it look at the setup: %s', (command) => {
+    expect(run(command)).toBeUndefined();
+  });
+
+  it('keeps agents away from your routes and limits', () => {
+    const own = { cwd: root, root, copy: root };
+    const file = `${root}\\.claude\\office.json`;
+    expect(checkAction('Edit', { file_path: file }, own)).toContain('Setup');
+    expect(checkAction('Write', { file_path: file }, place)).toBeDefined();
+    expect(run('echo {} > .claude/office.json', own)).toContain('Setup');
+    expect(run('mv a.json .claude/office.json', own)).toContain('Setup');
+    expect(run('cat .claude/office.json', own)).toBeUndefined();
+    const other = `${root}\\.claude\\agents\\ann.md`;
+    expect(checkAction('Edit', { file_path: other }, own)).toBeUndefined();
   });
 });

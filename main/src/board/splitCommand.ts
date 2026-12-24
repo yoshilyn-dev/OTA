@@ -9,6 +9,7 @@ const HEREDOC = /<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g;
 export const splitCommand = (command: string, mark = '\\'): Part[] => {
   const text = command.replace(HEREDOC, '$3');
   const isPowerShell = mark === '`';
+  const escapes = isPowerShell ? `"'\`$` : `"'\\\`$`;
   const parts: Part[] = [];
   let words: string[] = [];
   let writes: string[] = [];
@@ -23,6 +24,23 @@ export const splitCommand = (command: string, mark = '\\'): Part[] => {
     isTarget = false;
     word = null;
   };
+  /** What stands in `$(…)` or in backticks is a command of its own. */
+  const readInner = (start: number, isTicks: boolean) => {
+    let open = 1;
+    let end = start;
+    for (; end < text.length; end += 1) {
+      const letter = text[end] ?? '';
+      if (letter === mark) end += 1;
+      else if (isTicks && letter === '`') open = 0;
+      else if (!isTicks && letter === '(') open += 1;
+      else if (!isTicks && letter === ')') open -= 1;
+      if (!open) break;
+    }
+    const inner = splitCommand(text.slice(start, end), mark);
+    parts.push(...inner.map((p) => ({ ...p, depth: p.depth + depth + 1 })));
+    word = `${word ?? ''}$()`;
+    return end;
+  };
   const endPart = () => {
     endWord();
     if (words.length) parts.push({ words, writes, depth });
@@ -33,10 +51,16 @@ export const splitCommand = (command: string, mark = '\\'): Part[] => {
   for (let i = 0; i < text.length; i += 1) {
     const letter = text[i] ?? '';
     const next = text[i + 1] ?? '';
-    if (letter === mark && quote !== "'" && `"'${mark}`.includes(next)) {
+    if (letter === mark && /^\r?\n/.test(text.slice(i + 1, i + 3))) {
+      i += next === '\r' ? 2 : 1;
+    } else if (letter === mark && quote !== "'" && escapes.includes(next)) {
       const isQuote = next !== mark;
       word = (word ?? '') + (isQuote || quote ? next : letter + next);
       i += 1;
+    } else if (quote !== "'" && letter === '$' && next === '(') {
+      i = readInner(i + 2, false);
+    } else if (quote !== "'" && letter === '`' && !isPowerShell) {
+      i = readInner(i + 1, true);
     } else if (quote) {
       if (letter === quote) quote = '';
       else word = (word ?? '') + letter;
