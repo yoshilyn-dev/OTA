@@ -49,6 +49,7 @@ const ticketPayloadSchema = projectSchema.extend({
 });
 
 export const requestSchemas = {
+  appVersion: z.undefined(),
   account: z.undefined(),
   signIn: z.undefined(),
   models: z.undefined(),
@@ -220,6 +221,7 @@ export type OfficeEvent = { seq: number; chatId: string } & (
 );
 
 export type RequestResult = {
+  appVersion: { version: string };
   account: { plan: string | null };
   signIn: { plan: string | null };
   models: { models: ModelSchema[]; start: HowSchema };

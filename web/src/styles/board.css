@@ -51,6 +51,10 @@
   gap: 8px 18px;
   padding: 18px 26px 8px;
 }
+.version {
+  margin-left: -8px;
+  color: var(--on-quiet);
+}
 .board-tools {
   display: flex;
   flex: 1;
@@ -83,6 +87,12 @@
   }
 }
 @container (max-width: 560px) {
+  .board-head nav {
+    order: -1;
+  }
+  .version {
+    margin-left: auto;
+  }
   .board-head nav button {
     padding: 8px 11px;
   }

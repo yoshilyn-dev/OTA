@@ -20,6 +20,7 @@ import {
   useAccountQuery,
   useModelsQuery,
 } from '~/hooks/queries/accountQueries';
+import { useAppVersionQuery } from '~/hooks/queries/appQueries';
 import { useBoardsQuery } from '~/hooks/queries/boardQueries';
 import { useOpenChatsQuery } from '~/hooks/queries/chatQueries';
 import { useProjectsQuery } from '~/hooks/queries/projectQueries';
@@ -62,6 +63,7 @@ export const Office = () => {
   // Asked for early, because the first message has to say which model it wants.
   useModelsQuery();
   const account = useAccountQuery();
+  const app = useAppVersionQuery();
   const projects = useProjectsQuery();
   const openChats = useOpenChatsQuery();
   const boards = useBoardsQuery();
@@ -150,6 +152,7 @@ export const Office = () => {
       <div className='board'>
         <header className='board-head'>
           <h1>Office of The Agents</h1>
+          {app.data && <small className='version'>{app.data.version}</small>}
           <nav aria-label='Pages'>
             {TABS.map(({ id, name }) => (
               <button

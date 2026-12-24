@@ -1,4 +1,4 @@
-import { type BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, type BrowserWindow, dialog, ipcMain } from 'electron';
 import { z } from 'zod';
 
 import type { createBoards } from './board/createBoards';
@@ -56,6 +56,7 @@ export const handleRequests = (props: Props) => {
     return nothing(boards.refresh(project));
   };
   const handlers: Handlers = {
+    appVersion: () => ({ version: app.getVersion() }),
     account: claude.account,
     signIn: claude.signIn,
     models: claude.models,

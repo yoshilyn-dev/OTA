@@ -11,7 +11,10 @@
     "typecheck": "tsc --noEmit",
     "check": "biome check",
     "test": "vitest run",
-    "knip": "knip"
+    "knip": "knip",
+    "version:patch": "npm version patch --no-git-tag-version",
+    "version:minor": "npm version minor --no-git-tag-version",
+    "version:major": "npm version major --no-git-tag-version"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.357",
