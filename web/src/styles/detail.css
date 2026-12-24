@@ -1,0 +1,170 @@
+.detail {
+  height: 100%;
+  padding: 20px 12px 20px 22px;
+  overflow-y: auto;
+  scrollbar-color: var(--edge) transparent;
+  scrollbar-width: thin;
+}
+.detail h2 {
+  outline: 0;
+  overflow-wrap: anywhere;
+}
+.detail :where(h2) ~ p {
+  margin-top: 6px;
+}
+.detail .path {
+  font: 400 13px / 1.45 var(--mono);
+  overflow-wrap: anywhere;
+}
+.detail > .button,
+.detail > .problem {
+  margin-top: 16px;
+}
+.detail h3 {
+  margin: 26px 0 6px;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14.5px;
+}
+.detail small {
+  color: var(--quiet);
+}
+
+.trust {
+  max-width: 440px;
+  margin-top: 18px;
+  padding: 16px 18px 18px;
+  background: var(--soft);
+  clip-path: var(--step);
+}
+.trust h3 {
+  margin: 0;
+}
+.trust p {
+  margin: 4px 0 14px;
+}
+
+.open-chats {
+  display: grid;
+  gap: 2px;
+}
+.open-chats button {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  width: 100%;
+  margin-left: -10px;
+  padding: 6px 10px;
+  border-radius: 12px;
+}
+.open-chats .mascot {
+  grid-row: 1 / 3;
+}
+.open-chats b {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.links button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  width: calc(100% + 20px);
+  margin-left: -10px;
+  padding: 5px 10px;
+  border-radius: 10px;
+}
+.links span {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.links small {
+  flex: none;
+}
+.open-chats button:hover,
+.links button:hover {
+  background: var(--soft);
+}
+
+.tree {
+  columns: 2;
+  font: 400 13px / 1.75 var(--mono);
+}
+.tree li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree .folder {
+  color: var(--ink);
+  font-weight: 600;
+}
+.remove {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 30px;
+}
+
+.nothing {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 40px;
+  text-align: center;
+}
+.nothing p {
+  max-width: 34ch;
+}
+
+.sign-in {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  height: calc(100% - 20px);
+  margin: 10px;
+  padding: 56px 60px 0;
+  border-radius: 28px;
+  background: var(--board);
+  color: var(--on);
+  overflow: hidden;
+}
+.sign-in h1 {
+  color: inherit;
+  font-size: 96px;
+  line-height: 0.8;
+}
+.sign-in p {
+  max-width: 40ch;
+  font-size: 17px;
+}
+.sign-in .button {
+  background: var(--on);
+  color: var(--ink);
+}
+.sign-in .button:hover {
+  background: #fff;
+}
+.sign-in .problem {
+  color: inherit;
+}
+.crew {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: stretch;
+  justify-content: space-between;
+  gap: 0 20px;
+  max-height: 96px;
+  margin: auto -20px 18px;
+  overflow: hidden;
+}
