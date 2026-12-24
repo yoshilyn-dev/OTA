@@ -1,15 +1,14 @@
 import { type PointerEvent, useRef, useState } from 'react';
 
-import type { WorkStepSchema } from '~shared/board';
-import { WORK_STEPS } from '~shared/steps';
+import type { StepSchema } from '~shared/board';
 
 const FAR_ENOUGH = 5;
 const EDGE = 36;
 
 /** Null is the bench. */
-type Target = WorkStepSchema | null;
-type Drag = {
-  agent: string;
+type Target = string | null;
+type Pal = { agent: string; from: Target };
+type Drag = Pal & {
   x: number;
   y: number;
   scrolled: number;
@@ -17,31 +16,30 @@ type Drag = {
   moving: boolean;
 };
 
-const findTarget = (stage: Element, x: number, y: number): Target => {
-  const floor = stage.querySelector('.floor')?.getBoundingClientRect();
-  if (floor && y > floor.top) return null;
-  const columns = [...stage.querySelectorAll('.column')];
-  const index = columns.findIndex(
-    (column) => x < column.getBoundingClientRect().right
-  );
-  return WORK_STEPS[index] ?? 'review';
-};
-
 export const useDragPal = (
-  onDrop: (agent: string, step: Target) => boolean
+  steps: StepSchema[],
+  onDrop: (pal: Pal, step: Target) => boolean
 ) => {
   const drag = useRef<Drag | null>(null);
-  const [held, setHeld] = useState<{ agent: string; over: Target } | null>(
-    null
-  );
+  const [held, setHeld] = useState<(Pal & { over: Target }) | null>(null);
 
-  const start = (agent: string, event: PointerEvent<HTMLElement>) => {
+  const findTarget = (stage: Element, x: number, y: number): Target => {
+    const floor = stage.querySelector('.floor')?.getBoundingClientRect();
+    if (floor && y > floor.top) return null;
+    const columns = [...stage.querySelectorAll('.column')];
+    const index = columns.findIndex(
+      (column) => x < column.getBoundingClientRect().right
+    );
+    return (steps[index] ?? steps.at(-1))?.id ?? null;
+  };
+
+  const start = (pal: Pal, event: PointerEvent<HTMLElement>) => {
     if (event.button) return;
     // At once, because a fast mouse is gone before the first move.
     event.currentTarget.setPointerCapture(event.pointerId);
     const stage = event.currentTarget.closest('.stage');
     drag.current = {
-      agent,
+      ...pal,
       x: event.clientX,
       y: event.clientY,
       scrolled: stage?.scrollLeft ?? 0,
@@ -66,7 +64,8 @@ export const useDragPal = (
     pal.style.transform = `translate(${x}px, ${clientY - now.y}px)`;
 
     const over = findTarget(stage, clientX, clientY);
-    if (!now.moving || over !== now.over) setHeld({ agent: now.agent, over });
+    const { agent, from } = now;
+    if (!now.moving || over !== now.over) setHeld({ agent, from, over });
     now.moving = true;
     now.over = over;
   };
@@ -85,7 +84,7 @@ export const useDragPal = (
     drag.current = null;
     if (!now?.moving) return;
     setHeld(null);
-    const isMoved = event.type === 'pointerup' && onDrop(now.agent, now.over);
+    const isMoved = event.type === 'pointerup' && onDrop(now, now.over);
     if (!isMoved) goHome(event.currentTarget);
     // The click that follows at once, if there is one, belongs to the drag.
     const swallow = (click: Event) => click.stopPropagation();
@@ -93,8 +92,9 @@ export const useDragPal = (
     setTimeout(() => removeEventListener('click', swallow, true));
   };
 
-  const follow = (agent: string) => ({
-    onPointerDown: (event: PointerEvent<HTMLElement>) => start(agent, event),
+  const follow = (agent: string, from: Target) => ({
+    onPointerDown: (event: PointerEvent<HTMLElement>) =>
+      start({ agent, from }, event),
     onPointerMove: move,
     onPointerUp: end,
     onPointerCancel: end,

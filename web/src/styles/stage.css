@@ -85,10 +85,19 @@
   display: grid;
   grid-template: 1fr var(--floor) / minmax(0, 1fr);
   min-width: max(
-    calc(4 * var(--gap) + 2 * var(--pad) + 5 * 152px),
+    calc(
+      (var(--count) - 1) *
+      var(--gap) +
+      2 *
+      var(--pad) +
+      var(--count) *
+      140px
+    ),
     calc(var(--places) * 92px + 2 * var(--pad))
   );
   min-height: 100%;
+  /* The light is a frame late: too tall for a moment, and the bar would stay. */
+  overflow-y: clip;
 }
 .light {
   position: sticky;
@@ -107,7 +116,7 @@
   position: relative;
   display: grid;
   grid-area: 1 / 1;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
   gap: var(--gap);
   padding: 0 var(--pad) 18px;
 }
@@ -120,6 +129,9 @@
   background: var(--board);
   color: var(--on-quiet);
   font-size: 28px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   transition: color 0.3s;
 }
 .column.lit h2 {
@@ -284,6 +296,18 @@
 .ticket > b {
   display: block;
   font: 400 24px / 1 var(--pixel);
+}
+.ticket-route {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  max-width: calc(100% - 70px);
+  overflow: hidden;
+  font-weight: 500;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.72;
 }
 .ticket > strong {
   display: -webkit-box;

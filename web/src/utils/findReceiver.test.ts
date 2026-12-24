@@ -3,14 +3,22 @@ import { describe, expect, it } from 'vitest';
 import { CLAUDE, findReceiver } from './findReceiver';
 import type { BoardTicket } from './findTicketOf';
 
-import type { BoardSchema, FlowSchema } from '~shared/board';
+import type { BlockSchema, BoardSchema } from '~shared/board';
+import { addBlock } from '~shared/routes/addBlock';
+import { draftRoute } from '~shared/routes/draftRoute';
+import { USUAL_STEPS as steps } from '~shared/steps';
 
-const flow: Pick<FlowSchema, 'places'> = {
-  places: [
-    { agent: 'backend', step: 'doing' },
-    { agent: 'translator', step: 'spec' },
+const build = (...blocks: BlockSchema[]) => ({
+  steps,
+  routes: [
+    blocks.reduce(
+      (route, block) => addBlock(route, block, steps),
+      draftRoute('empty', { steps, routes: [] })
+    ),
   ],
-};
+});
+const backend = { agent: 'backend', step: 'doing' };
+const flow = build(backend, { agent: 'translator', step: 'spec' });
 const board = (
   ...tickets: Partial<BoardTicket>[]
 ): Pick<BoardSchema, 'asks' | 'tickets'> => ({
@@ -20,13 +28,12 @@ const board = (
 const working = { id: 3, agent: 'backend', state: 'working' } as const;
 
 describe('findReceiver', () => {
-  it('is whoever writes the spec', () => {
+  it('is whoever starts', () => {
     expect(findReceiver(null, board(working), flow)).toBe('translator');
   });
-  it('is the first step with somebody when nobody writes specs', () => {
-    const builders = { places: flow.places.slice(0, 1) };
-    expect(findReceiver(null, board(), builders)).toBe('backend');
-    expect(findReceiver(null, board(), { places: [] })).toBe(CLAUDE);
+  it('is Claude when no route can be used', () => {
+    expect(findReceiver(null, board(), build(backend))).toBe('backend');
+    expect(findReceiver(null, board(), build())).toBe(CLAUDE);
   });
   it('is the agent that waits for you', () => {
     const waiting = board({ ...working, state: 'yours' });

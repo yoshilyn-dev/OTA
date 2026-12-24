@@ -18,10 +18,11 @@ import {
   type AgentSchema,
   agentFormSchema,
   agentNameSchema,
+  type BlockSchema,
   type FlowSchema,
 } from '~shared/board';
 
-type Team = Pick<FlowSchema, 'places' | 'mascots'>;
+type Team = Pick<FlowSchema, 'mascots'> & { places: BlockSchema[] };
 
 const save = async (path: string, text: string) => {
   await mkdir(dirname(path), { recursive: true });

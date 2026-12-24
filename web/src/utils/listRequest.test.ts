@@ -3,9 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardTicket } from './findTicketOf';
 import { listRequest } from './listRequest';
 
-import type { StepSchema } from '~shared/board';
-
-const ticket = (id: number, request: number, step: StepSchema) =>
+const ticket = (id: number, request: number, step: string) =>
   ({ id, request, step }) as BoardTicket;
 
 describe('listRequest', () => {

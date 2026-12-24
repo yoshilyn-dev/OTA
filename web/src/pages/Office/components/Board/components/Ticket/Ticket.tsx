@@ -5,10 +5,14 @@ import { Checks } from '../../../Checks/Checks';
 import { describeRounds } from '~/utils/describeRounds';
 import type { BoardTicket } from '~/utils/findTicketOf';
 import { joinWords } from '~/utils/joinWords';
+import { DONE } from '~shared/steps';
 
 type Props = {
   ticket: BoardTicket;
+  /** Empty when there is only one. */
+  route: string;
   need: string;
+  nearLimit: string;
   waitsFor: number[];
   restsUntil: string;
   selected: boolean;
@@ -18,15 +22,17 @@ type Props = {
 
 export const Ticket = ({
   ticket,
+  route,
   need,
+  nearLimit,
   waitsFor,
   restsUntil,
   selected,
   onSelect,
   children,
 }: Props) => {
-  const { id, title, step, state, act, checks, rounds } = ticket;
-  const done = step === 'done';
+  const { id, title, step, state, act, checks, rounds, next } = ticket;
+  const done = step === DONE;
   const now = state === 'working' || state === 'yours';
   const back = describeRounds(rounds);
 
@@ -41,6 +47,7 @@ export const Ticket = ({
         onClick={() => onSelect(id)}
       >
         <b>{id}</b>
+        {route && <span className='ticket-route'>{route}</span>}
         <strong>{title}</strong>
         {act && state === 'working' && !need && <code>{act}</code>}
         {!done && back && <span className='ticket-note'>{back}</span>}
@@ -51,8 +58,13 @@ export const Ticket = ({
           <span className='ticket-note'>{`Waits until ${restsUntil}`}</span>
         )}
         {state === 'ready' && (
-          <span className='ticket-note'>Passed. Waits for the others.</span>
+          <span className='ticket-note'>
+            {next === DONE
+              ? 'Ready. Waits for the others.'
+              : 'Goes on with your yes.'}
+          </span>
         )}
+        {!done && nearLimit && <span className='ticket-note'>{nearLimit}</span>}
         {!done && checks.length > 0 && <Checks checks={checks} />}
         {need && <span className='need'>{need}</span>}
       </button>

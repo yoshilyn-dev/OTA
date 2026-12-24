@@ -20,8 +20,11 @@ import { createAgents } from '../agents/createAgents';
 import { createAsks } from '../chats/createAsks';
 
 import { createBoards } from './createBoards';
+import { wireUp } from './upgradeFlow';
 
-import type { BoardSchema, FlowSchema } from '~shared/board';
+import type { BoardSchema, FileChangeSchema, FlowSchema } from '~shared/board';
+import { draftRoute } from '~shared/routes/draftRoute';
+import { USUAL_STEPS } from '~shared/steps';
 
 type Props = Parameters<typeof createBoards>[0];
 type Session = {
@@ -109,12 +112,28 @@ const createFake = () => {
   });
 };
 
+const TEAM = [
+  { agent: 'translator', step: 'spec' },
+  { agent: 'project-manager', step: 'todo' },
+  { agent: 'backend', step: 'doing' },
+  { agent: 'frontend', step: 'doing' },
+  { agent: 'reviewer', step: 'review' },
+];
+const wireTeam = (...names: string[]) => ({
+  routes: [
+    wireUp(
+      TEAM.filter(({ agent }) => names.includes(agent)),
+      USUAL_STEPS,
+      { askAfter: [], rounds: 2 }
+    ),
+  ],
+});
 const FLOW: FlowSchema = {
-  places: [],
+  steps: USUAL_STEPS,
+  ...wireTeam(...TEAM.map(({ agent }) => agent)),
   mascots: {},
-  share: 'split',
-  askAfter: [],
-  rounds: 2,
+  mostRuns: 10,
+  mostTokens: 1_000_000,
   atOnce: 3,
   pauseAt: 80,
   bring: ['.env'],
@@ -122,7 +141,7 @@ const FLOW: FlowSchema = {
 const SPEC = { title: 'File', spec: 'Spec', checks: ['Works'], message: 'Go.' };
 const part = (agent: string, files: string[] = []) => ({
   title: agent,
-  agent,
+  next: `doing/${agent}`,
   brief: '',
   checks: [],
   after: [],
@@ -135,6 +154,8 @@ const SPLIT = {
 };
 const BUILT = { done: true, message: 'Built.' };
 const GOOD = { passed: true, checks: [true], message: 'Good.' };
+
+const CHANGE = { path: 'a.ts', kind: 'changed', patch: 'a' } as const;
 
 const later = (time = 15) =>
   new Promise((resolve) => setTimeout(resolve, time));
@@ -159,7 +180,7 @@ describe('createBoards', () => {
     canCopy: vi.fn(async () => true),
     reserve: vi.fn(async (_: string, atLeast: number) => atLeast),
     open: vi.fn(async () => ({ root: project, copy: root, folder: root })),
-    listChanges: vi.fn(async () => []),
+    listChanges: vi.fn(async (): Promise<FileChangeSchema[]> => []),
     merge: vi.fn(async () => ({ conflicts })),
     remove: vi.fn(async () => undefined),
     listLeftOut: vi.fn(async () => []),
@@ -224,9 +245,9 @@ describe('createBoards', () => {
     conflicts = [];
     flow = { ...FLOW };
     const agents = start();
-    const team = await agents.startTeam(project);
-    flow = { ...FLOW, ...team };
+    await agents.startTeam(project);
     vi.clearAllMocks();
+    copies.listChanges.mockResolvedValue([CHANGE]);
     copies.canCopy.mockResolvedValue(true);
   });
   afterEach(async () => {
@@ -317,7 +338,7 @@ describe('createBoards', () => {
     flow = {
       ...flow,
       atOnce: 2,
-      places: [{ agent: 'backend', step: 'doing' }],
+      ...wireTeam('backend'),
     };
     for (const text of ['One', 'Two', 'Three']) {
       await boards.create({ project, text });
@@ -644,10 +665,10 @@ describe('createBoards', () => {
   });
 
   it('sends a request back when your folder clashes with it', async () => {
-    flow = { ...flow, places: [{ agent: 'backend', step: 'doing' }] };
+    flow = { ...flow, ...wireTeam('backend') };
     await boards.create({ project, text: 'Quick fix' });
     (await at('backend')).hand(BUILT);
-    await settled(['1 review merge']);
+    await settled(['1 doing merge']);
     conflicts = ['a.ts'];
     await boards.merge({ project, ticket: 1 });
     const again = await at('backend', 1);
@@ -656,7 +677,7 @@ describe('createBoards', () => {
     expect(copies.remove).not.toHaveBeenCalled();
     conflicts = [];
     again.hand(BUILT);
-    await settled(['1 review merge']);
+    await settled(['1 doing merge']);
     await boards.merge({ project, ticket: 1 });
     expect(copies.merge).toHaveBeenLastCalledWith(
       project,
@@ -667,7 +688,7 @@ describe('createBoards', () => {
 
   it('works in your folder when there is nothing to copy from', async () => {
     copies.canCopy.mockResolvedValue(false);
-    flow = { ...flow, places: [{ agent: 'backend', step: 'doing' }] };
+    flow = { ...flow, ...wireTeam('backend') };
     await boards.create({ project, text: 'Quick fix' });
     const backend = await at('backend');
     expect(backend.options.cwd).toBe(project);
@@ -735,10 +756,7 @@ describe('createBoards', () => {
   it('gives words that came too late to the next one', async () => {
     flow = {
       ...flow,
-      places: [
-        { agent: 'backend', step: 'doing' },
-        { agent: 'reviewer', step: 'review' },
-      ],
+      ...wireTeam('backend', 'reviewer'),
     };
     await boards.create({ project, text: 'Quick fix' });
     (await at('backend')).hand(BUILT);
@@ -755,10 +773,10 @@ describe('createBoards', () => {
   });
 
   it('keeps its hands off a request while it is merged', async () => {
-    flow = { ...flow, places: [{ agent: 'backend', step: 'doing' }] };
+    flow = { ...flow, ...wireTeam('backend') };
     await boards.create({ project, text: 'Quick fix' });
     (await at('backend')).hand(BUILT);
-    await settled(['1 review merge']);
+    await settled(['1 doing merge']);
     let go = () => {};
     const slow = <T>(value: T) =>
       new Promise<T>((resolve) => {
@@ -860,14 +878,217 @@ describe('createBoards', () => {
 
   it('tells you when nobody is left to build', async () => {
     const translator = await startOne();
-    flow = { ...flow, places: [] };
+    flow = { ...flow, ...wireTeam() };
     await boards.refresh(project);
     translator.hand(SPEC);
-    await settled(['1 doing stuck']);
+    await settled(['1 spec stuck']);
     await expect(boards.create({ project, text: 'x' })).rejects.toThrow(
-      'In progress'
+      'Nobody works on this route'
     );
     expect(copies.reserve).toHaveBeenCalledTimes(1);
+  });
+
+  const count = (session: Session, input_tokens: number, id = 'a') => {
+    const usage = { input_tokens, output_tokens: 1 };
+    session.send({ type: 'assistant', message: { id, usage, content: [] } });
+  };
+
+  it('stops a ticket that uses too many tokens, and goes on after your yes', async () => {
+    flow = { ...flow, mostTokens: 100_000 };
+    const translator = await startOne();
+    count(translator, 60_000);
+    await until(() => shown?.tickets[0]?.tokens === 60_001);
+    count(translator, 60_000, 'b');
+    await settled(['1 spec limit']);
+    const [ticket] = (await boards.read(project)).tickets;
+    expect(ticket).toMatchObject({ tokens: 120_002, tokensFrom: 0 });
+    expect(ticket?.problem).toContain('all the tokens');
+    await boards.retry({ project, ticket: 1 });
+    const again = await at('translator', 1);
+    expect(again.options.resume).toBe(translator.options.sessionId);
+    count(again, 60_000);
+    await until(() => shown?.tickets[0]?.tokens === 180_003);
+    expect((await boards.read(project)).tickets[0]).toMatchObject({
+      ...{ state: 'working', runCount: 1, tokensFrom: 120_002 },
+    });
+    await boards.closeAll();
+    start();
+    expect((await boards.read(project)).tickets[0]?.tokens).toBe(180_003);
+  });
+
+  it('gives one agent run no more turns than its file or the app says', async () => {
+    const translator = await startOne();
+    expect(translator.options.maxTurns).toBe(60);
+    translator.send({ type: 'result', subtype: 'error_max_turns', errors: [] });
+    await settled(['1 spec limit']);
+    const [ticket] = (await boards.read(project)).tickets;
+    expect(ticket?.problem).toContain('60 turns');
+  });
+
+  const no = { passed: false, checks: [], message: 'It crashes.' };
+  const use = async (session: Session, tool_name: string) => {
+    const guard = session.options.hooks?.PreToolUse?.[0]
+      ?.hooks[0] as HookCallback;
+    const input = { hook_event_name: 'PreToolUse', tool_name, cwd: root };
+    const { signal } = new AbortController();
+    return guard(
+      { ...input, tool_input: { file_path: join(root, 'a.ts') } } as never,
+      undefined,
+      { signal }
+    );
+  };
+
+  it('stops when work comes back unchanged', async () => {
+    flow = { ...flow, ...wireTeam('backend', 'reviewer') };
+    await boards.create({ project, text: 'Quick fix' });
+    (await at('backend')).hand(BUILT);
+    (await at('reviewer')).hand(no);
+    const second = await at('backend', 1);
+    await use(second, 'Edit');
+    copies.listChanges.mockResolvedValue([{ ...CHANGE, patch: 'b' }]);
+    second.hand(BUILT);
+    (await at('reviewer', 1)).hand(no);
+    const third = await at('backend', 2);
+    await use(third, 'Edit');
+    third.hand(BUILT);
+    await settled(['1 doing limit']);
+    const [ticket] = (await boards.read(project)).tickets;
+    expect(ticket?.problem).toContain('Nothing changed');
+    await boards.retry({ project, ticket: 1 });
+    await at('reviewer', 2);
+  });
+
+  it('notices that also after a pause', async () => {
+    flow = { ...flow, ...wireTeam('backend', 'reviewer') };
+    await boards.create({ project, text: 'Quick fix' });
+    (await at('backend')).hand(BUILT);
+    (await at('reviewer')).hand(no);
+    await use(await at('backend', 1), 'Edit');
+    await boards.pause({ project, paused: true });
+    await boards.pause({ project, paused: false });
+    (await at('backend', 2)).hand(BUILT);
+    await settled(['1 doing limit']);
+  });
+
+  it.each([
+    ['stop', '1 doing stuck'],
+    ['pause', '1 doing waiting'],
+    ['throw away', undefined],
+  ])('does not start an agent after you said %s', async (what, expected) => {
+    flow = { ...flow, ...wireTeam('backend', 'reviewer') };
+    await boards.create({ project, text: 'Quick fix' });
+    (await at('backend')).hand(BUILT);
+    const looked = copies.listChanges.mock.calls.length;
+    let go = () => {};
+    copies.listChanges.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          go = () => resolve([CHANGE]);
+        })
+    );
+    (await at('reviewer')).hand(no);
+    await until(() => copies.listChanges.mock.calls.length > looked);
+    const ended =
+      what === 'stop'
+        ? boards.stop({ project, ticket: 1 })
+        : what === 'pause'
+          ? boards.pause({ project, paused: true })
+          : boards.discard({ project, ticket: 1 });
+    await later();
+    go();
+    await ended;
+    expect(fake.sessions).toHaveLength(2);
+    expect(await look()).toEqual(expected ? [expected] : []);
+  });
+
+  it('notices in your own folder that nothing was even tried', async () => {
+    copies.canCopy.mockResolvedValue(false);
+    flow = { ...flow, ...wireTeam('backend', 'reviewer') };
+    await boards.create({ project, text: 'Quick fix' });
+    (await at('backend')).hand(BUILT);
+    (await at('reviewer')).hand(no);
+    const second = await at('backend', 1);
+    await use(second, 'Read');
+    second.hand(BUILT);
+    await settled(['1 doing limit']);
+  });
+
+  it('answers a question without a merge', async () => {
+    const question = draftRoute('question', flow);
+    flow = { ...flow, routes: [...flow.routes, question] };
+    copies.listChanges.mockResolvedValue([]);
+    await boards.create({ project, text: 'Why?', route: 'question' });
+    const translator = await at('translator');
+    await until(() => translator.pushed.length);
+    expect(translator.pushed[0]).toContain('look up what you need');
+    translator.hand({ done: true, message: 'Because.' });
+    await settled(['1 done done']);
+    expect((await say()).at(-1)).toBe('translator > you: Because.');
+    await until(() => copies.remove.mock.calls.length);
+    expect(copies.merge).not.toHaveBeenCalled();
+  });
+
+  it('lets the first agent pick the route', async () => {
+    const quick = draftRoute('quick', flow);
+    flow = { ...flow, routes: [...flow.routes, quick] };
+    const translator = await startOne();
+    await until(() => translator.pushed.length);
+    expect(translator.pushed[0]).toContain('`quick-fix: doing/frontend`');
+    translator.hand({ ...SPEC, next: 'quick-fix: doing/frontend' });
+    await at('frontend');
+    expect((await boards.read(project)).tickets[0]?.route).toBe('quick-fix');
+  });
+
+  it('lets only the commit step commit, in your own folder', async () => {
+    copies.canCopy.mockResolvedValue(false);
+    const steps: FlowSchema['steps'] = [
+      ...USUAL_STEPS,
+      { id: 'commit', name: 'Commit', kind: 'commit', share: 'split' },
+    ];
+    const team = [
+      { agent: 'backend', step: 'doing' },
+      { agent: 'reviewer', step: 'commit' },
+    ];
+    flow = { ...flow, steps, routes: [wireUp(team, steps)] };
+    await boards.create({ project, text: 'Quick fix' });
+    const git = async (session: Session, command: string) => {
+      const guard = session.options.hooks?.PreToolUse?.[0]
+        ?.hooks[0] as HookCallback;
+      const answer = await guard(
+        {
+          hook_event_name: 'PreToolUse',
+          ...{ tool_name: 'Bash', tool_input: { command }, cwd: project },
+        } as never,
+        undefined,
+        { signal: new AbortController().signal }
+      );
+      return 'hookSpecificOutput' in answer ? 'no' : 'yes';
+    };
+    const backend = await at('backend');
+    expect(await git(backend, 'git commit -m "a"')).toBe('no');
+    backend.hand(BUILT);
+    await settled(['1 doing go']);
+    expect(fake.sessions).toHaveLength(1);
+    await boards.pass({ project, ticket: 1 });
+    const last = await at('reviewer');
+    expect(await git(last, 'git add a.ts && git commit -m "a"')).toBe('yes');
+    expect(await git(last, 'git push')).toBe('no');
+    last.hand({ done: true, message: 'Committed.', commit: 'fix: a' });
+    await settled(['1 done done']);
+  });
+
+  it('says so when the one who commits may not run commands', async () => {
+    copies.canCopy.mockResolvedValue(false);
+    const steps: FlowSchema['steps'] = [
+      { id: 'commit', name: 'Commit', kind: 'commit', share: 'split' },
+    ];
+    const team = [{ agent: 'translator', step: 'commit' }];
+    flow = { ...flow, steps, routes: [wireUp(team, steps)] };
+    await boards.create({ project, text: 'Commit it' });
+    await settled(['1 commit stuck']);
+    const [ticket] = (await boards.read(project)).tickets;
+    expect(ticket?.problem).toContain('may not run commands');
+    expect(fake.sessions).toHaveLength(0);
   });
 
   it('only opens folders you trust', async () => {

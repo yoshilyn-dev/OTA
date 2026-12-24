@@ -30,6 +30,7 @@ import { useOfficeEvents } from '~/hooks/useOfficeEvents';
 import { useStored } from '~/hooks/useStored';
 import type { Selected } from '~/utils/filterSaid';
 import { isSameFolder } from '~/utils/isSameFolder';
+import type { SetupSelected } from '~/utils/keepSelected';
 import { nameFolder } from '~/utils/nameFolder';
 
 const TABS = [
@@ -75,7 +76,8 @@ export const Office = () => {
   const [lastProject, setLastProject] = useStored<string>('office-project');
   const [selected, setSelected] = useState<Selected>(null);
   const [view, setView] = useState<View>(COMMS);
-  const [agent, setAgent] = useState<string | null>(null);
+  const [picked, setPicked] = useState<SetupSelected>(null);
+  const [routes, setRoutes] = useState<Record<string, string>>({});
   const box = useRef<HTMLDivElement>(null);
   const chatCount = useRef(0);
 
@@ -117,14 +119,14 @@ export const Office = () => {
     setLastProject(path);
     setSelected(null);
     setView(COMMS);
-    setAgent(null);
+    setPicked(null);
   };
   const select = (next: Selected) => {
     setSelected(next);
     setView(COMMS);
   };
-  const editAgent = (name: string | null) => {
-    setAgent(name);
+  const openSetup = (next: SetupSelected) => {
+    setPicked(next);
     setTab('setup');
   };
 
@@ -191,15 +193,17 @@ export const Office = () => {
             project={project}
             selected={selected}
             onSelect={select}
-            onSetup={() => editAgent(null)}
+            onSetup={() => openSetup(null)}
           />
         )}
         {tab === 'setup' && project && (
           <Setup
             key={project}
             project={project}
-            selected={agent}
-            onSelect={setAgent}
+            open={routes[project]}
+            selected={picked}
+            onOpen={(route) => setRoutes({ ...routes, [project]: route })}
+            onSelect={setPicked}
           />
         )}
         {onStage && !project && projects.isSuccess && (
@@ -248,7 +252,7 @@ export const Office = () => {
               setView({ kind: 'run', agent, chatId, ticket })
             }
             onChanges={(ticket) => setView({ kind: 'changes', ticket })}
-            onEdit={editAgent}
+            onEdit={(name) => openSetup({ kind: 'agent', name })}
           />
         )}
         {tab === 'board' && project && view.kind === 'chat' && (
@@ -288,9 +292,10 @@ export const Office = () => {
           <SetupSide
             key={project}
             project={project}
-            selected={agent}
+            open={routes[project]}
+            selected={picked}
             dark={dark}
-            onSelect={setAgent}
+            onSelect={setPicked}
             onDark={setDark}
           />
         )}

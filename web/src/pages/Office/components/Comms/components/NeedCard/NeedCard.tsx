@@ -4,18 +4,16 @@ import { ThrowAway } from '../ThrowAway/ThrowAway';
 import { Problem } from '~/components/Problem/Problem';
 import { useTicketAction } from '~/hooks/queries/boardQueries';
 import { useFocusBack } from '~/hooks/useFocusBack';
+import { askToGo } from '~/utils/askToGo';
+import { describeUsed } from '~/utils/describeUsed';
 import type { BoardTicket } from '~/utils/findTicketOf';
 import type { StepSchema } from '~shared/board';
 import { nameAgent } from '~shared/nameAgent';
-
-const READY: Partial<Record<StepSchema, string>> = {
-  spec: 'The spec is ready',
-  todo: 'The work is planned',
-  doing: 'The work is built',
-};
+import { findKind } from '~shared/routes/findKind';
 
 type Props = {
   project: string;
+  steps: StepSchema[];
   ticket: BoardTicket;
   together: BoardTicket[];
   copies: boolean;
@@ -24,6 +22,7 @@ type Props = {
 
 export const NeedCard = ({
   project,
+  steps,
   ticket,
   together,
   copies,
@@ -31,7 +30,15 @@ export const NeedCard = ({
 }: Props) => {
   const { mutate, isPending, error } = useTicketAction(project, onAnswered);
   useFocusBack(isPending);
-  const { id, title, step, need, agent, rounds, brief, problem } = ticket;
+  const { id, title, need, agent, rounds, brief, problem } = ticket;
+  const isSpec = findKind(steps, ticket.step) === 'spec';
+  const who = agent ? nameAgent(agent) : 'The review';
+  const canRetry = Boolean(ticket.next ?? ticket.home);
+  const used = describeUsed(
+    ticket.runCount - ticket.runsFrom,
+    ticket.tokens - ticket.tokensFrom
+  );
+  const since = ticket.runsFrom ? 'since it last stopped' : 'so far';
   const act = (action: 'passTicket' | 'retryTicket') =>
     mutate({ action, ticket: id });
   const ending = { project, ticket: id, together, copies, onAnswered };
@@ -40,9 +47,9 @@ export const NeedCard = ({
     <fieldset disabled={isPending}>
       {need === 'go' && (
         <>
-          <h3>{`${READY[step] ?? 'This step is done'}. Go on with ticket ${id}?`}</h3>
+          <h3>{askToGo(ticket, together, steps)}</h3>
           <p>{title}</p>
-          {step === 'spec' && brief && <Brief text={brief} />}
+          {isSpec && brief && <Brief text={brief} />}
           <div className='buttons'>
             <button
               type='button'
@@ -57,25 +64,48 @@ export const NeedCard = ({
       )}
       {need === 'rounds' && (
         <>
-          <h3>{`Review sent ${id} back ${rounds} times. What now?`}</h3>
+          <h3>
+            {rounds
+              ? `${who} sent ticket ${id} back ${rounds === 1 ? 'once' : `${rounds} times`}. What now?`
+              : `${who} did not pass ticket ${id}. What now?`}
+          </h3>
           <p>{title}</p>
           <ThrowAway {...ending}>
+            {canRetry && (
+              <button
+                type='button'
+                className='button'
+                onClick={() => act('retryTicket')}
+              >
+                Try once more
+              </button>
+            )}
             <button
               type='button'
-              className='button'
-              onClick={() => act('retryTicket')}
-            >
-              Try once more
-            </button>
-            <button
-              type='button'
-              className='button line'
+              className={canRetry ? 'button line' : 'button'}
               onClick={() => act('passTicket')}
             >
               Take it as it is
             </button>
           </ThrowAway>
           <small>Or type below what should be different.</small>
+        </>
+      )}
+      {need === 'limit' && (
+        <>
+          <h3>{`Ticket ${id} stopped to ask you`}</h3>
+          <p className='stuck'>{problem}</p>
+          <p className='used'>{`${used} ${since}`}</p>
+          <ThrowAway {...ending}>
+            <button
+              type='button'
+              className='button'
+              onClick={() => act('retryTicket')}
+            >
+              Go on
+            </button>
+          </ThrowAway>
+          <small>Or type below what should change.</small>
         </>
       )}
       {need === 'stuck' && (

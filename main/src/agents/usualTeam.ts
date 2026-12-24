@@ -1,7 +1,7 @@
-import type { AgentFormSchema, WorkStepSchema } from '~shared/board';
+import type { AgentFormSchema } from '~shared/board';
 
 type Role = AgentFormSchema & {
-  step: WorkStepSchema;
+  step: string;
   mascot: string;
   fits: RegExp;
 };

@@ -30,6 +30,7 @@ import { findTicketOf } from '~/utils/findTicketOf';
 import { fitHow } from '~/utils/fitHow';
 import { howOfAgent } from '~/utils/howOfAgent';
 import { isWaitingForYou } from '~/utils/isWaitingForYou';
+import { listChoices } from '~/utils/listChoices';
 import { listCrew } from '~/utils/listCrew';
 import { putBack } from '~/utils/putBack';
 import { EMPTY_DRAFT } from '~/utils/readDrafts';
@@ -64,13 +65,18 @@ export const Say = ({
   const usual = findReceiver(selected, board, flow);
   const turn = `${usual} ${isWaitingForYou(usual, board)}`;
   const [picked, setPicked] = useState(text ? { to: usual, turn } : null);
+  const [way, setWay] = useState<string | null>(null);
   const [before, setBefore] = useState(selected);
   if (before !== selected) {
     setBefore(selected);
     setPicked(null);
+    setWay(null);
   }
   const to = picked && (text || picked.turn === turn) ? picked.to : usual;
   const request = chooseRequest(to, selected, board, flow);
+  const choices = request.kind === 'ticket' ? listChoices(flow) : [];
+  const choice = choices.find(({ value }) => value === way) ?? choices[0];
+  const starts = choice?.starts ?? [to];
 
   const models = useModelsQuery();
   const [lastHow] = useStored<HowSchema>('office-how');
@@ -98,7 +104,9 @@ export const Say = ({
 
   const sendAs = async (words: string) => {
     if (request.kind === 'ticket') {
-      await createTicket.mutateAsync({ project, text: words });
+      const { route, agent } = choice ?? {};
+      await createTicket.mutateAsync({ project, text: words, route, agent });
+      setWay(null);
     } else if (request.kind === 'message') {
       const { ticket } = request;
       await messageTicket.mutateAsync({ project, ticket, text: words });
@@ -189,13 +197,32 @@ export const Say = ({
           <Picker
             label='To'
             opens='up'
-            value={to}
+            value={starts[0] ?? to}
+            face={starts.length > 1 ? 'Whoever is free' : undefined}
             options={options}
             onChange={(next) => {
               setPicked({ to: next, turn });
+              setWay(null);
               input.current?.focus();
             }}
           />
+          {choice && (
+            <>
+              <span aria-hidden='true'>Route</span>
+              <Picker
+                label='Route'
+                opens='up'
+                value={choice.value}
+                // To names the agent already.
+                face={choices.find(({ value }) => value === choice.route)?.name}
+                options={choices}
+                onChange={(next) => {
+                  setWay(next);
+                  input.current?.focus();
+                }}
+              />
+            </>
+          )}
         </div>
         <textarea
           ref={input}

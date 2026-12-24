@@ -96,6 +96,10 @@ export const requestSchemas = {
   continueBoard: projectSchema,
   createTicket: projectSchema.extend({
     text: z.string().trim().min(1).max(50_000),
+    /** Without it, the first agent picks one. */
+    route: z.string().max(40).optional(),
+    /** Who starts, on a route where more than one agent can. */
+    agent: z.string().max(60).optional(),
   }),
   messageTicket: ticketPayloadSchema.extend({
     text: z.string().trim().min(1).max(50_000),

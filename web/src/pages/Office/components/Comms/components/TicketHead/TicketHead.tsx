@@ -3,18 +3,22 @@ import { ThrowAway } from '../ThrowAway/ThrowAway';
 import { Words } from '../Words/Words';
 
 import { Problem } from '~/components/Problem/Problem';
-import { STEP_TEXT } from '~/constants/steps';
 import { useTicketAction } from '~/hooks/queries/boardQueries';
 import { useFocusBack } from '~/hooks/useFocusBack';
 import { describeRounds } from '~/utils/describeRounds';
+import { describeUsed } from '~/utils/describeUsed';
 import type { BoardTicket } from '~/utils/findTicketOf';
 import { listRequest } from '~/utils/listRequest';
-import type { BoardSchema, TicketSchema } from '~shared/board';
+import { nameStep } from '~/utils/nameStep';
+import type { BoardSchema, StepSchema, TicketSchema } from '~shared/board';
 import { nameAgent } from '~shared/nameAgent';
+import { isInFolder } from '~shared/routes/listBlockers';
+import { DONE } from '~shared/steps';
 
 type Props = {
   project: string;
   board: BoardSchema;
+  steps: StepSchema[];
   ticket: BoardTicket;
   onRun: (run: TicketSchema['runs'][number]) => void;
   onChanges: () => void;
@@ -25,6 +29,7 @@ type Props = {
 export const TicketHead = ({
   project,
   board,
+  steps,
   ticket,
   onRun,
   onChanges,
@@ -35,13 +40,13 @@ export const TicketHead = ({
   useFocusBack(isPending);
   const { tickets, copies } = board;
   const { id, title, step, state, rounds, brief, wish, checks } = ticket;
+  const { runCount, tokens } = ticket;
   const runs = ticket.runs.filter(
     ({ chatId }, index) =>
       ticket.runs.findLastIndex((run) => run.chatId === chatId) === index
   );
   const back = describeRounds(rounds);
-  const hasChanges =
-    copies && step !== 'done' && runs.some((run) => run.step === 'doing');
+  const hasChanges = copies && isInFolder(ticket, steps);
 
   return (
     <header className='comms-head'>
@@ -65,10 +70,10 @@ export const TicketHead = ({
       <h3>{title}</h3>
       <div className='ticket-step'>
         <p>
-          {STEP_TEXT[step]}
+          {nameStep(step, steps)}
           {back && `. ${back}`}
         </p>
-        {step !== 'done' && (
+        {step !== DONE && (
           <ThrowAway
             project={project}
             ticket={id}
@@ -78,6 +83,9 @@ export const TicketHead = ({
           />
         )}
       </div>
+      {(runCount > 0 || tokens > 0) && (
+        <p className='used'>{`${describeUsed(runCount, tokens)} so far`}</p>
+      )}
       <Brief key={id} text={brief || wish} />
       {checks.length > 0 && (
         <ul className='check-list'>

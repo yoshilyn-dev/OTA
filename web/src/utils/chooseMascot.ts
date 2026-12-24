@@ -1,11 +1,14 @@
 import { MASCOTS, type MascotName } from '~/constants/mascots';
-import type { FlowSchema, WorkStepSchema } from '~shared/board';
+import type { FlowSchema, KindSchema } from '~shared/board';
+import { findKind } from '~shared/routes/findKind';
 
-const FITS: Record<WorkStepSchema, MascotName> = {
+const FITS: Record<KindSchema, MascotName> = {
   spec: 'translator',
-  todo: 'manager',
-  doing: 'builder',
-  review: 'reviewer',
+  split: 'manager',
+  build: 'builder',
+  check: 'reviewer',
+  commit: 'guard',
+  task: 'claude',
 };
 
 const isMascot = (name: string | undefined): name is MascotName =>
@@ -13,10 +16,13 @@ const isMascot = (name: string | undefined): name is MascotName =>
 
 export const chooseMascot = (
   agent: string,
-  flow: Pick<FlowSchema, 'mascots' | 'places'> | undefined
+  flow: Pick<FlowSchema, 'mascots' | 'routes' | 'steps'> | undefined
 ): MascotName => {
   const picked = flow?.mascots[agent];
   if (isMascot(picked)) return picked;
-  const place = flow?.places.find((one) => one.agent === agent);
-  return place ? FITS[place.step] : 'claude';
+  const block = flow?.routes
+    .flatMap(({ blocks }) => blocks)
+    .find((one) => one.agent === agent);
+  const kind = findKind(flow?.steps ?? [], block?.step);
+  return kind ? FITS[kind] : 'claude';
 };

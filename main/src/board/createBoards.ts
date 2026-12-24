@@ -14,9 +14,10 @@ import {
   addNote,
   addRequest,
   dropNote,
-  findStep,
+  findOwner,
   finish,
   moveOn,
+  OUT_OF_TOKENS,
   pass,
   passOn,
   pickNext,
@@ -26,6 +27,7 @@ import {
   tell,
 } from './flow';
 import { judgeLimit } from './judgeLimit';
+import { findJob, findRoute, listWays } from './listWays';
 import type { Limit } from './readLimit';
 import { readRules } from './readRules';
 import { readUsage } from './readUsage';
@@ -42,11 +44,13 @@ import type {
   BoardSchema,
   FlowSchema,
   SaidSchema,
-  WorkStepSchema,
 } from '~shared/board';
 import type { RequestPayload } from '~shared/contract';
 import { isResting } from '~shared/isResting';
 import { nameAgent } from '~shared/nameAgent';
+import { usesFolder } from '~shared/routes/listBlockers';
+import { listUsable } from '~shared/routes/listUsable';
+import { DONE } from '~shared/steps';
 
 type Words = Omit<SaidSchema, 'id' | 'at'>;
 type Work = Pick<SavedBoard, 'tickets' | 'nextId' | 'requests'>;
@@ -56,8 +60,9 @@ type Run = {
   request: number;
   agent: string;
   act: string;
+  tokens: number;
   live?: ReturnType<typeof startRun>;
-  ended?: 'stop' | 'pause' | 'drop';
+  ended?: 'stop' | 'pause' | 'drop' | 'limit';
   over: Promise<void>;
 };
 
@@ -98,6 +103,7 @@ const STOPPED = {
   need: 'stuck',
   problem: 'You stopped it.',
 } as const;
+const LIMITED = { state: 'yours', need: 'limit', next: null } as const;
 const MERGING = 'This is being merged right now.';
 const LEAVING = 'This is being thrown away right now.';
 const RULES = ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md'];
@@ -128,16 +134,28 @@ export const createBoards = (props: Props) => {
 
   const describe = (board: Board): BoardSchema => {
     const { saved, runs } = board;
-    const done = saved.tickets.filter(({ step }) => step === 'done');
+    const done = saved.tickets.filter(({ step }) => step === DONE);
     const old = new Set(done.slice(0, -MOST_DONE));
     return {
       project: saved.project,
       tickets: saved.tickets
         .filter((ticket) => !old.has(ticket))
-        .map(({ note, builder, cut, ...ticket }) => ({
-          ...ticket,
-          act: runs.get(ticket.id)?.act ?? '',
-        })),
+        .map(
+          ({
+            note,
+            cut,
+            sent,
+            isBack,
+            before,
+            hasActed,
+            isAllowed,
+            ...ticket
+          }) => ({
+            ...ticket,
+            act: runs.get(ticket.id)?.act ?? '',
+            tokens: ticket.tokens + (runs.get(ticket.id)?.tokens ?? 0),
+          })
+        ),
       asks: board.asks,
       said: saved.said.slice(-MOST_SAID),
       paused: saved.paused,
@@ -213,9 +231,7 @@ export const createBoards = (props: Props) => {
   const refresh = async (board: Board) => {
     const { project, tickets } = board.saved;
     board.flow = await setup.readFlow(project);
-    const isBusy = tickets.some(({ step }) =>
-      ['doing', 'review'].includes(step)
-    );
+    const isBusy = tickets.some((each) => usesFolder(each, board.flow.steps));
     if (!isBusy) board.copies = await copies.canCopy(project);
   };
 
@@ -375,10 +391,17 @@ export const createBoards = (props: Props) => {
     const { project } = board.saved;
     const { flow } = board;
     const ticket = find(board, run.ticket);
-    const step = ticket.step as WorkStepSchema;
+    const { step } = ticket;
+    const ways = listWays(flow, ticket);
+    const job = findJob(flow, step, ways);
     const all = await agents.list(project);
     const agent = all.find(({ name }) => name === run.agent);
     if (!agent) throw new Error(`${nameAgent(run.agent)} has no md file.`);
+    const mayCommit = job === 'commit' && ticket.isAllowed && !board.copies;
+    if (mayCommit && !agent.may.includes('run')) {
+      const problem = `${nameAgent(run.agent)} may not run commands, so it can’t commit. Allow that in Setup, then try again.`;
+      throw new Error(problem);
+    }
     const place = board.copies
       ? await copies.open(project, run.request, flow.bring)
       : { folder: project, root: project, copy: project };
@@ -388,14 +411,12 @@ export const createBoards = (props: Props) => {
     );
     const isResumed = !!old && (await props.findChatEnd(old.chatId)) > 0;
     const chatId = isResumed ? old.chatId : randomUUID();
-    const mates = flow.places
-      .filter(({ agent: name }) => name !== run.agent)
-      .map((mate) => ({
-        name: mate.agent,
-        step: mate.step,
-        description:
-          all.find(({ name }) => name === mate.agent)?.description ?? '',
-      }));
+    const route = findRoute(flow, ticket.route);
+    const routes = ticket.route && route ? [route] : listUsable(flow);
+    const names = routes.flatMap(({ blocks }) => blocks.map((b) => b.agent));
+    const mates = all.filter(
+      ({ name }) => name !== run.agent && names.includes(name)
+    );
     const missing = [...RULES, ...agent.reads].filter(
       (path) =>
         !existsSync(join(place.folder, path)) && existsSync(join(project, path))
@@ -403,45 +424,109 @@ export const createBoards = (props: Props) => {
     return {
       agent,
       step,
-      place,
+      job,
+      ways,
+      place: { ...place, mayCommit },
       chatId,
       isResumed,
       rules: await readRules(project),
       write: (now: SavedTicket) =>
         isResumed
-          ? writeFollowUp(step, now)
+          ? writeFollowUp(job, now)
           : writePrompt({
-              step,
+              job,
+              ways,
+              routes,
               ticket: now,
               spec: board.saved.requests[run.request]?.spec ?? '',
               mates,
-              isSplit: flow.share === 'split',
               copy: board.copies ? place.copy : null,
               missing: missing.map((path) => join(project, path)),
             }),
     };
   };
 
-  const settle = (
+  /** Null when that can't be told right now. */
+  const listChanged = ({ saved }: Board, request: number) =>
+    copies.listChanges(saved.project, request).catch(() => null);
+
+  /** What was changed so far, as a short code. Empty when it is not known. */
+  const markChanges = async (board: Board, request: number) => {
+    const changes = board.copies && (await listChanged(board, request));
+    if (!changes) return '';
+    return createHash('sha256').update(JSON.stringify(changes)).digest('hex');
+  };
+
+  const countIn = (board: Board, run: Run) => {
+    const { tokens } = run;
+    const ticket = board.saved.tickets.find(({ id }) => id === run.ticket);
+    run.tokens = 0;
+    if (!ticket || !tokens) return;
+    edit(board, ticket.id, { tokens: ticket.tokens + tokens });
+  };
+
+  /** An answer changes no files, so there is nothing to merge. */
+  const isAnswer = async (board: Board, next: Work, request: number) => {
+    const all = next.tickets.filter((each) => each.request === request);
+    return (
+      all.some(({ need }) => need === 'merge') &&
+      all.every(({ home }) => !home) &&
+      (await listChanged(board, request))?.length === 0
+    );
+  };
+
+  const takeOver = async (
+    board: Board,
+    { ticket, request }: Run,
+    result: Parameters<typeof takeResult>[3],
+    isUnchanged: boolean
+  ) => {
+    const { flow } = board;
+    const take = (isCopy: boolean) => {
+      const { saved } = board;
+      const late = find(board, ticket).note;
+      const { work, said } = takeResult(
+        ...([flow, saved, ticket, result, isCopy, isUnchanged] as const)
+      );
+      return { work: passOn(work, ticket, late, isCopy), said };
+    };
+    const isDone =
+      board.copies && (await isAnswer(board, take(true).work, request));
+    if (closing || !board.saved.tickets.some(({ id }) => id === ticket)) return;
+    // You can have said something in the meantime.
+    const { work, said } = take(board.copies && !isDone);
+    change(board, work, said);
+    const isOpen = work.tickets.some(
+      (each) => each.request === request && each.step !== DONE
+    );
+    if (!isDone || isOpen) return;
+    await copies.remove(board.saved.project, request).catch(console.error);
+  };
+
+  const settle = async (
     board: Board,
     run: Run,
-    outcome: Awaited<ReturnType<typeof startRun>['finished']>
+    outcome: Awaited<ReturnType<typeof startRun>['finished']>,
+    isUnchanged = false
   ) => {
     const { ticket } = run;
     if (closing || run.ended === 'drop') return;
+    countIn(board, run);
     // It can have been done just before you stopped it.
     if (outcome.kind === 'result') {
-      const { flow, saved, copies: isCopy } = board;
-      const late = find(board, ticket).note;
-      const next = takeResult(flow, saved, ticket, outcome.result, isCopy);
-      const work = passOn(next.work, ticket, late, isCopy);
-      return change(board, work, next.said);
+      return takeOver(board, run, outcome.result, isUnchanged);
     }
     if (run.ended === 'pause') return edit(board, ticket, { state: 'waiting' });
     if (outcome.kind === 'failed' && findLimit(board)?.state === 'full') {
       return edit(board, ticket, { state: 'waiting' });
     }
     if (run.ended === 'stop') return edit(board, ticket, STOPPED);
+    if (run.ended === 'limit') {
+      return edit(board, ticket, { ...LIMITED, problem: OUT_OF_TOKENS });
+    }
+    if (outcome.kind === 'limit') {
+      return edit(board, ticket, { ...LIMITED, problem: outcome.problem });
+    }
     const problem =
       outcome.kind === 'failed'
         ? outcome.problem
@@ -453,14 +538,23 @@ export const createBoards = (props: Props) => {
     const { ticket, agent } = run;
     try {
       const { write, ...plan } = await prepare(board, run);
+      const { chatId, step, job } = plan;
+      const asked = find(board, ticket);
+      const isNew = asked.cut !== step;
+      const isAgain = asked.isBack && job === 'build';
+      const before =
+        isNew && isAgain ? await markChanges(board, run.request) : asked.before;
+      // Nothing may wait between this and the start, or a stop gets lost.
       if (run.ended || closing) return settle(board, run, { kind: 'stopped' });
-      const { chatId, step } = plan;
       const now = find(board, ticket);
       const others = now.runs.filter(
         (each) => each.agent !== agent || each.step !== step
       );
       const runs = [...others, { agent, step, chatId }];
-      edit(board, ticket, { runs, cut: step });
+      const runCount = now.runCount + (isNew ? 1 : 0);
+      const hasActed = !isNew && now.hasActed;
+      edit(board, ticket, { runs, runCount, cut: step, before, hasActed });
+      const { mostTokens } = board.flow;
       run.live = startRun({
         ...plan,
         prompt: write(now),
@@ -476,6 +570,7 @@ export const createBoards = (props: Props) => {
           run.act = act;
           show(board);
         },
+        onChange: () => edit(board, ticket, { hasActed: true }),
         onAsk: (ask) => {
           board.asks = [...board.asks, { ticket, agent, ask }];
           show(board);
@@ -485,10 +580,22 @@ export const createBoards = (props: Props) => {
           show(board);
         },
         onLimit: takeLimit,
+        onTokens: (tokens) => {
+          if (run.ended || tokens === run.tokens) return;
+          run.tokens = tokens;
+          show(board);
+          const { tokens: known, tokensFrom } = find(board, ticket);
+          if (known - tokensFrom + tokens >= mostTokens) end(run, 'limit');
+        },
       });
-      settle(board, run, await run.live.finished);
+      const outcome = await run.live.finished;
+      const after = isAgain ? await markChanges(board, run.request) : '';
+      const isSame =
+        before && after ? before === after : !find(board, ticket).hasActed;
+      const isUnchanged = isAgain && isSame;
+      await settle(board, run, outcome, isUnchanged);
     } catch (error) {
-      settle(board, run, { kind: 'failed', problem: explain(error) });
+      await settle(board, run, { kind: 'failed', problem: explain(error) });
     }
   };
 
@@ -498,6 +605,7 @@ export const createBoards = (props: Props) => {
       ...next,
       request,
       act: '',
+      tokens: 0,
       over: Promise.resolve(),
     };
     board.runs.set(next.ticket, run);
@@ -529,23 +637,24 @@ export const createBoards = (props: Props) => {
   const listRequest = (board: Board, id: number) => {
     const { request } = find(board, id);
     const tickets = board.saved.tickets.filter(
-      (each) => each.request === request && each.step !== 'done'
+      (each) => each.request === request && each.step !== DONE
     );
     return { request, ids: tickets.map((ticket) => ticket.id), tickets };
   };
 
-  const create = async ({ project, text }: RequestPayload<'createTicket'>) => {
+  const create = async (payload: RequestPayload<'createTicket'>) => {
+    const { project, text, ...choice } = payload;
     const board = await open(project);
     await refresh(board);
     const { flow, saved } = board;
     // It checks that somebody can build it, before anything is made.
-    addRequest(flow, saved, text);
+    addRequest(flow, saved, text, choice);
     const nextId = board.copies
       ? await copies.reserve(project, saved.nextId)
       : saved.nextId;
-    const next = addRequest(flow, { ...board.saved, nextId }, text);
-    const step = findStep(flow);
-    const to = flow.places.find((place) => place.step === step)?.agent ?? null;
+    const next = addRequest(flow, { ...board.saved, nextId }, text, choice);
+    const made = next.tickets.find(({ id }) => id === nextId);
+    const to = made ? findOwner(flow, made) : null;
     if (!board.copies && !saved.tickets.length) {
       const why =
         'This folder has no git history yet, so agents change your files directly. Requests only run together when they change different files.';
@@ -681,7 +790,7 @@ export const createBoards = (props: Props) => {
     },
     retry: async ({ project, ticket }: Payload) => {
       const board = await openFree(project, ticket);
-      apply(board, retry(board.saved, ticket));
+      apply(board, retry(board.saved, ticket, board.copies));
     },
     stop: async ({ project, ticket }: Payload) => {
       const run = (await openFree(project, ticket)).runs.get(ticket);
@@ -709,7 +818,10 @@ export const createBoards = (props: Props) => {
     closeAll: async () => {
       closing = true;
       clearTimeout(limitTimer);
-      for (const { shows } of ready) clearTimeout(shows);
+      for (const board of ready) {
+        clearTimeout(board.shows);
+        for (const run of board.runs.values()) countIn(board, run);
+      }
       await Promise.all([...ready].map(({ saving }) => saving));
     },
   };

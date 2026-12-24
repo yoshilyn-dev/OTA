@@ -7,6 +7,7 @@ import {
 } from '~/hooks/queries/boardQueries';
 import { useSetupQuery } from '~/hooks/queries/setupQueries';
 import { describeMood } from '~/utils/describeMood';
+import { hasTeam } from '~/utils/hasTeam';
 import type { ProjectSchema } from '~shared/contract';
 
 type Props = {
@@ -27,7 +28,6 @@ export const BoardTools = ({
   const { data: setup } = useSetupQuery(project);
   const pause = usePauseBoard();
   const paused = board?.paused ?? false;
-  const hasTeam = Boolean(setup?.flow.places.length);
 
   return (
     <>
@@ -43,7 +43,7 @@ export const BoardTools = ({
           }))}
           onChange={onProject}
         />
-        {canPause && board && (hasTeam || paused) && (
+        {canPause && board && (paused || (setup && hasTeam(setup.flow))) && (
           <button
             type='button'
             className='button line'

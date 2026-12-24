@@ -1,12 +1,19 @@
+import type { ReactNode } from 'react';
+
 import { MdFile } from '../MdFile/MdFile';
 
 import { Amount } from '~/components/Amount/Amount';
 import { Chips } from '~/components/Chips/Chips';
+import { formatTokens } from '~/utils/formatTokens';
 import type { FlowSchema, SetupSchema } from '~shared/board';
 import { nameAgent } from '~shared/nameAgent';
 
+const TOKEN_STEP = 250_000;
+
 type Props = {
   setup: SetupSchema;
+  /** The route that is open. */
+  children: ReactNode;
   unsaved: string[];
   dark: boolean;
   onChange: (changes: Partial<FlowSchema>) => void;
@@ -16,6 +23,7 @@ type Props = {
 
 export const General = ({
   setup,
+  children,
   unsaved,
   dark,
   onChange,
@@ -27,11 +35,6 @@ export const General = ({
 
   return (
     <>
-      <h2>Setup</h2>
-      <p>
-        Drag a mascot onto a step to give it that job. Click one to change what
-        it does.
-      </p>
       {unsaved.length > 0 && (
         <div className='unsaved'>
           <p>Not saved yet:</p>
@@ -49,6 +52,31 @@ export const General = ({
           </div>
         </div>
       )}
+      {children}
+      <h2 className='for-all'>For all routes</h2>
+      <div className='field across'>
+        <span>Agent runs for one ticket</span>
+        <Amount
+          label='Agent runs for one ticket'
+          value={flow.mostRuns}
+          min={2}
+          max={50}
+          onChange={(mostRuns) => onChange({ mostRuns })}
+        />
+      </div>
+      <div className='field across'>
+        <span>New tokens for one ticket</span>
+        <Amount
+          label='New tokens for one ticket'
+          value={flow.mostTokens}
+          min={TOKEN_STEP}
+          max={20_000_000}
+          step={TOKEN_STEP}
+          show={formatTokens}
+          onChange={(mostTokens) => onChange({ mostTokens })}
+        />
+        <small>A ticket that uses more stops and asks you.</small>
+      </div>
       <div className='field across'>
         <span>Agents working at once</span>
         <Amount
@@ -68,7 +96,7 @@ export const General = ({
           min={10}
           max={100}
           step={10}
-          unit='%'
+          show={(share) => `${share}%`}
           onChange={(pauseAt) => onChange({ pauseAt })}
         />
         <small>No new work starts until the 5-hour limit starts over.</small>

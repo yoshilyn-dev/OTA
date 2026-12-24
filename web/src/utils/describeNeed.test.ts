@@ -19,6 +19,9 @@ describe('describeNeed', () => {
     expect(describeNeed({ ...yours, need: 'rounds' }, [])).toBe(
       'Needs your answer'
     );
+    expect(describeNeed({ ...yours, need: 'limit' }, [])).toBe(
+      'Needs your answer'
+    );
     expect(describeNeed({ ...yours, need: 'stuck' }, [])).toBe('Got stuck');
     expect(describeNeed({ ...yours, need: 'merge' }, [])).toBe(
       'Ready to merge'

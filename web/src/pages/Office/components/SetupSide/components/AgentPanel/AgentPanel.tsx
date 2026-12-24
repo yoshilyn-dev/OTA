@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 
 import { MascotPicker } from '../MascotPicker/MascotPicker';
 import { MdFile } from '../MdFile/MdFile';
 import { Remove } from '../Remove/Remove';
+import { Ways } from '../Ways/Ways';
 
 import { Chips } from '~/components/Chips/Chips';
 import { EffortBar } from '~/components/EffortBar/EffortBar';
@@ -11,27 +12,26 @@ import { Picker } from '~/components/Picker/Picker';
 import { Problem } from '~/components/Problem/Problem';
 import { NEW_AGENT } from '~/constants/agents';
 import { EFFORT_TEXT } from '~/constants/efforts';
-import { STEP_TEXT } from '~/constants/steps';
 import { useModelsQuery } from '~/hooks/queries/accountQueries';
 import { useStored } from '~/hooks/useStored';
 import { chooseMascot } from '~/utils/chooseMascot';
 import { fitEffort } from '~/utils/fitEffort';
 import { fitHow } from '~/utils/fitHow';
 import { joinWords } from '~/utils/joinWords';
-import { listCrew } from '~/utils/listCrew';
+import { moveBlock } from '~/utils/moveBlock';
 import { nameModel } from '~/utils/nameModel';
-import { placeAgent } from '~/utils/placeAgent';
 import { toAgentName } from '~/utils/toAgentName';
 import type {
   AgentFormSchema,
   AgentSchema,
   FlowSchema,
+  RouteSchema,
   SetupSchema,
-  WorkStepSchema,
+  WireSchema,
 } from '~shared/board';
 import type { HowSchema } from '~shared/contract';
 import { nameAgent } from '~shared/nameAgent';
-import { WORK_STEPS } from '~shared/steps';
+import { toBlockId } from '~shared/routes/toBlockId';
 
 const INHERIT = 'inherit';
 const MAY: { value: AgentFormSchema['may'][number]; name: string }[] = [
@@ -45,6 +45,7 @@ const toOptions = (all: string[], chosen: string[]) =>
 
 type Props = {
   setup: SetupSchema;
+  route: RouteSchema | undefined;
   agent: AgentSchema;
   form: AgentFormSchema;
   isChanged: boolean;
@@ -53,6 +54,8 @@ type Props = {
   problem: { text: string; error: Error } | null;
   onForm: (form: AgentFormSchema) => void;
   onFlow: (flow: FlowSchema) => void;
+  onRoute: (route: RouteSchema) => void;
+  onWire: (wire: WireSchema) => void;
   onSave: () => void;
   onUndo: () => void;
   onRemove: () => void;
@@ -61,6 +64,7 @@ type Props = {
 
 export const AgentPanel = ({
   setup,
+  route,
   agent,
   form,
   isChanged,
@@ -69,6 +73,8 @@ export const AgentPanel = ({
   problem,
   onForm,
   onFlow,
+  onRoute,
+  onWire,
   onSave,
   onUndo,
   onRemove,
@@ -104,14 +110,21 @@ export const AgentPanel = ({
     });
   };
 
-  const step =
-    flow.places.find((place) => place.agent === agent.name)?.step ?? '';
-  const listOthers = (on: WorkStepSchema) =>
+  const { steps } = flow;
+  const blocks = route?.blocks.filter((one) => one.agent === agent.name) ?? [];
+  const place = blocks[0]?.step ?? '';
+  const listOthers = (on: string) =>
     joinWords(
-      listCrew({ places: flow.places.filter((place) => place.step === on) })
-        .filter((name) => name !== agent.name)
-        .map(nameAgent)
+      (route?.blocks ?? [])
+        .filter((one) => one.step === on && one.agent !== agent.name)
+        .map((one) => nameAgent(one.agent))
     ) || 'Nobody else';
+  const isStuck =
+    !setup.copies &&
+    !agent.may.includes('run') &&
+    blocks.some(({ step }) =>
+      steps.some(({ id, kind }) => id === step && kind === 'commit')
+    );
 
   const nameProblem = !form.name
     ? 'Give it a name with letters or numbers.'
@@ -169,24 +182,89 @@ export const AgentPanel = ({
         </p>
       )}
 
-      <div className='field across'>
-        <span>Works on</span>
-        <Picker<WorkStepSchema | ''>
-          label='Works on'
-          value={step}
-          options={[
-            ...WORK_STEPS.map((one) => ({
-              value: one,
-              name: STEP_TEXT[one],
-              about: listOthers(one),
-            })),
-            { value: '', name: 'Nothing yet', about: 'Waits on the bench' },
-          ]}
-          onChange={(next) =>
-            onFlow(placeAgent(flow, agent.name, next || null))
-          }
-        />
-      </div>
+      {route && (
+        <div className='field across'>
+          <span>Works on</span>
+          <Picker
+            label='Works on'
+            value={place}
+            options={[
+              ...steps.map(({ id, name }) => ({
+                value: id,
+                name,
+                about: listOthers(id),
+              })),
+              { value: '', name: 'Nothing here', about: 'Waits on the bench' },
+            ]}
+            onChange={(next) =>
+              onRoute(
+                moveBlock(
+                  route,
+                  {
+                    agent: agent.name,
+                    from: place || null,
+                    to: next || null,
+                  },
+                  steps
+                )
+              )
+            }
+          />
+          {flow.routes.length > 1 && (
+            <small>{`On the route ${route.name}. The others have their own.`}</small>
+          )}
+        </div>
+      )}
+      {isStuck && (
+        <div className='shared'>
+          <p>{`${nameAgent(agent.name)} may not run commands, so it can’t commit.`}</p>
+          <label className='tick'>
+            <input
+              type='checkbox'
+              checked={form.may.includes('run')}
+              onChange={({ target }) =>
+                change({
+                  may: target.checked
+                    ? [...form.may, 'run']
+                    : form.may.filter((one) => one !== 'run'),
+                })
+              }
+            />
+            <span>Let it run commands</span>
+          </label>
+        </div>
+      )}
+      {route &&
+        blocks.map((block) => {
+          const from = toBlockId(block);
+          const step = steps.find(({ id }) => id === block.step);
+          const isOnlyOne = blocks.length === 1;
+          const where = isOnlyOne ? '' : ` in ${step?.name}`;
+          const canFail =
+            step?.kind === 'check' ||
+            route.wires.some(
+              (one) => one.from === from && one.when === 'failed'
+            );
+          const shown = { from, route, steps, onRoute, onWire };
+          return (
+            <Fragment key={from}>
+              <Ways
+                {...shown}
+                label={`When it’s done${where}`}
+                add='Add a way'
+                when='done'
+              />
+              {canFail && (
+                <Ways
+                  {...shown}
+                  label={`When it fails${where}, back to`}
+                  add='Add a way back'
+                  when='failed'
+                />
+              )}
+            </Fragment>
+          );
+        })}
       <div className='field across'>
         <span>Model</span>
         <Picker
@@ -265,7 +343,12 @@ export const AgentPanel = ({
         <MdFile agent={agent} />
       </div>
       {agent.scope === 'project' && (
-        <Remove disabled={isRemoving} onRemove={onRemove} />
+        <Remove
+          what='agent'
+          note='Its md file will be deleted.'
+          disabled={isRemoving}
+          onRemove={onRemove}
+        />
       )}
       {(isChanged || problem) && (
         <div className='save-bar'>

@@ -2,9 +2,14 @@ import { useState } from 'react';
 
 import { useSteadyClicks } from '~/hooks/useSteadyClicks';
 
-type Props = { disabled: boolean; onRemove: () => void };
+type Props = {
+  what: string;
+  note: string;
+  disabled?: boolean;
+  onRemove: () => void;
+};
 
-export const Remove = ({ disabled, onRemove }: Props) => {
+export const Remove = ({ what, note, disabled, onRemove }: Props) => {
   const [sure, setSure] = useState(false);
   const keepSteady = useSteadyClicks(String(sure));
 
@@ -26,7 +31,7 @@ export const Remove = ({ disabled, onRemove }: Props) => {
           >
             Keep it
           </button>
-          <small>Its md file will be deleted.</small>
+          <small>{note}</small>
         </>
       ) : (
         <button
@@ -34,7 +39,7 @@ export const Remove = ({ disabled, onRemove }: Props) => {
           className='button line'
           onClick={() => setSure(true)}
         >
-          Remove this agent
+          {`Remove this ${what}`}
         </button>
       )}
     </fieldset>

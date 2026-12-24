@@ -5,11 +5,21 @@ import { CLAUDE } from './findReceiver';
 import type { BoardTicket } from './findTicketOf';
 
 import type { BoardSchema, FlowSchema } from '~shared/board';
+import { addBlock } from '~shared/routes/addBlock';
+import { draftRoute } from '~shared/routes/draftRoute';
+import { USUAL_STEPS as steps } from '~shared/steps';
 
-const flow: Pick<FlowSchema, 'places'> = {
-  places: [
-    { agent: 'translator', step: 'spec' },
-    { agent: 'backend', step: 'doing' },
+const blocks = [
+  { agent: 'translator', step: 'spec' },
+  { agent: 'backend', step: 'doing' },
+];
+const flow: Pick<FlowSchema, 'routes' | 'steps'> = {
+  steps,
+  routes: [
+    blocks.reduce(
+      (route, block) => addBlock(route, block, steps),
+      draftRoute('empty', { steps, routes: [] })
+    ),
   ],
 };
 const board = (
@@ -20,13 +30,13 @@ const board = (
 const message = { kind: 'message', ticket: 7 };
 
 describe('chooseRequest', () => {
-  it('makes a ticket of what the spec agent gets, also while it works', () => {
+  it('makes a ticket of what whoever starts gets, also while it works', () => {
     const free = board('backend', 'working');
     const busy = board('translator', 'working');
     expect(chooseRequest('translator', null, free, flow).kind).toBe('ticket');
     expect(chooseRequest('translator', null, busy, flow).kind).toBe('ticket');
   });
-  it('answers the spec agent when it waits for you', () => {
+  it('answers whoever starts when it waits for you', () => {
     const waiting = board('translator', 'yours');
     expect(chooseRequest('translator', null, waiting, flow)).toEqual(message);
     const asking = board('translator', 'working', [

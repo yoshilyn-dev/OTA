@@ -28,6 +28,7 @@ export const Needs = ({
   onAnswered,
 }: Props) => {
   const { tickets, asks, copies } = board;
+  const { steps } = flow;
   const cards = tickets
     .toSorted((a, b) => a.at - b.at)
     .flatMap((ticket) => {
@@ -81,6 +82,7 @@ export const Needs = ({
               ) : (
                 <NeedCard
                   project={project}
+                  steps={steps}
                   ticket={ticket}
                   together={listRequest(tickets, ticket.request)}
                   copies={copies}

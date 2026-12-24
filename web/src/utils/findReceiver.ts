@@ -11,7 +11,7 @@ export const CLAUDE = '';
 export const findReceiver = (
   selected: Selected,
   board: Pick<BoardSchema, 'asks' | 'tickets'>,
-  flow: Pick<FlowSchema, 'places'>
+  flow: Pick<FlowSchema, 'routes' | 'steps'>
 ): string => {
   const crew = listCrew(flow);
   if (selected?.kind === 'agent') return selected.name;

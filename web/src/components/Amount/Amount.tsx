@@ -4,7 +4,7 @@ type Props = {
   min: number;
   max: number;
   step?: number;
-  unit?: string;
+  show?: (value: number) => string;
   onChange: (value: number) => void;
 };
 
@@ -14,7 +14,7 @@ export const Amount = ({
   min,
   max,
   step = 1,
-  unit = '',
+  show = String,
   onChange,
 }: Props) => (
   <fieldset className='amount' aria-label={label}>
@@ -26,7 +26,7 @@ export const Amount = ({
     >
       −
     </button>
-    <b aria-live='polite'>{`${value}${unit}`}</b>
+    <b aria-live='polite'>{show(value)}</b>
     <button
       type='button'
       aria-label='More'

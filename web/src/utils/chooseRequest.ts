@@ -13,7 +13,7 @@ export const chooseRequest = (
   to: string,
   selected: Selected,
   board: Pick<BoardSchema, 'asks' | 'tickets'>,
-  flow: Pick<FlowSchema, 'places'>
+  flow: Pick<FlowSchema, 'routes' | 'steps'>
 ): BoardRequest => {
   if (to === CLAUDE) return { kind: 'chat' };
   const asked = board.asks.find(({ agent }) => agent === to)?.ticket;

@@ -14,23 +14,27 @@ import { readMessage } from '../chats/readMessage';
 import type { createClaude } from '../claude/createClaude';
 
 import { checkAction } from './checkAction';
+import { createTokenCount } from './createTokenCount';
+import type { Way } from './listWays';
 import { type Limit, readLimit } from './readLimit';
 import { RESULTS, type Result, toOutputFormat } from './results';
 
-import type { AgentSchema, WorkStepSchema } from '~shared/board';
+import type { AgentSchema, KindSchema } from '~shared/board';
 import type { AskSchema } from '~shared/contract';
 
 type Outcome =
   | { kind: 'result'; result: Result }
   | { kind: 'stopped' }
-  | { kind: 'failed'; problem: string };
+  /** `limit`: it can go on, once you say so. */
+  | { kind: 'failed' | 'limit'; problem: string };
 
 type Props = {
   claude: Pick<ReturnType<typeof createClaude>, 'open'>;
   asks: Pick<ReturnType<typeof createAsks>, 'listen'>;
   agent: AgentSchema;
-  step: WorkStepSchema;
-  place: { folder: string; root: string; copy: string };
+  job: KindSchema;
+  ways: Way[];
+  place: { folder: string; root: string; copy: string; mayCommit: boolean };
   chatId: string;
   isResumed: boolean;
   prompt: string;
@@ -39,13 +43,18 @@ type Props = {
   onSend: (to: string, text: string) => string;
   onRead: (said: string[]) => void;
   onAct: (act: string) => void;
+  /** The first time it uses something that could change a file. */
+  onChange: () => void;
   onAsk: (ask: AskSchema) => void;
   onAnswered: (askId: string) => void;
   onLimit: (limit: Limit) => void;
+  onTokens: (tokens: number) => void;
 };
 
 const SEND = 'mcp__office__send_message';
 const PATIENCE = 4000;
+const MOST_TURNS = 60;
+const CHANGES = /^(Edit|Write|NotebookEdit|Bash|PowerShell|Task|Agent|mcp__)/;
 
 const describeAgent = ({ source, description }: AgentSchema) => {
   const agent = readAgent(source);
@@ -64,13 +73,15 @@ const describeAgent = ({ source, description }: AgentSchema) => {
 };
 
 export const startRun = (props: Props) => {
-  const { agent, step, place, chatId, isResumed, prompt, rules } = props;
-  const { folder, root, copy } = place;
+  const { agent, job, ways, place, chatId, isResumed, prompt, rules } = props;
+  const { folder, root, copy, mayCommit } = place;
+  const countTokens = createTokenCount();
   const unread = new Map<string, string[]>();
   const early: string[] = [];
   let isStarted = false;
   let isOver = false;
   let isStopped = false;
+  let hasActed = false;
   let patience: NodeJS.Timeout | undefined;
 
   const guard: HookCallback = async (input) => {
@@ -78,9 +89,15 @@ export const startRun = (props: Props) => {
     const reason = checkAction(
       input.tool_name,
       (input.tool_input ?? {}) as Record<string, unknown>,
-      { cwd: input.cwd, root, copy }
+      { cwd: input.cwd, root, copy, mayCommit }
     );
-    if (!reason) return {};
+    if (!reason) {
+      const { tool_name: name } = input;
+      if (hasActed || !CHANGES.test(name) || name === SEND) return {};
+      hasActed = true;
+      props.onChange();
+      return {};
+    }
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
@@ -105,7 +122,7 @@ export const startRun = (props: Props) => {
     ],
   });
 
-  const { maxTurns } = readAgent(agent.source);
+  const maxTurns = readAgent(agent.source).maxTurns ?? MOST_TURNS;
   const options: Options = {
     cwd: folder,
     agent: agent.name,
@@ -113,12 +130,12 @@ export const startRun = (props: Props) => {
     ...(agent.model !== 'inherit' && { model: agent.model }),
     ...(agent.effort && { effort: agent.effort }),
     // Inside the agent, it would only count for helpers.
-    ...(maxTurns && { maxTurns }),
+    maxTurns,
     ...(isResumed ? { resume: chatId } : { sessionId: chatId }),
     permissionMode: 'auto',
     settings: { permissions: { ...rules, allow: [...rules.allow, SEND] } },
     mcpServers: { office },
-    outputFormat: toOutputFormat(step),
+    outputFormat: toOutputFormat(job, ways),
     hooks: { PreToolUse: [{ hooks: [guard] }] },
     // Tells when Claude got to a message that was sent while it worked.
     extraArgs: { 'replay-user-messages': null },
@@ -162,19 +179,26 @@ export const startRun = (props: Props) => {
           props.onAct(`${item.label} ${item.detail}`.trim());
         }
       }
+      props.onTokens(countTokens(message));
       if (message.type !== 'result') continue;
       if (isStopped) return { kind: 'stopped' };
+      if (message.subtype === 'error_max_turns') {
+        const problem = `One run may take ${maxTurns} turns, and it needed more.`;
+        return { kind: 'limit', problem };
+      }
       if (message.subtype !== 'success') {
         const problem = message.errors.join('\n') || 'Claude had a problem.';
         return { kind: 'failed', problem };
       }
       // It goes on by itself with what it did not read yet.
       if (unread.size && !message.is_error) continue;
-      const { data } = RESULTS[step].safeParse(message.structured_output);
+      const { data } = RESULTS[job].safeParse(message.structured_output);
       // Closing takes a moment, and what is said by then is for the next one.
       isOver = true;
-      if (data)
-        return { kind: 'result', result: { step, value: data } as Result };
+      if (data) {
+        const result = { job, value: data } as Result;
+        return { kind: 'result', result };
+      }
       const problem = message.result.trim() || 'It handed over nothing.';
       return { kind: 'failed', problem };
     }

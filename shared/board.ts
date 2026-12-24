@@ -2,15 +2,50 @@ import { z } from 'zod';
 
 import type { AskSchema } from './contract';
 import { EFFORTS } from './efforts';
-import { STEPS, WORK_STEPS } from './steps';
+import { DONE, KINDS, START } from './steps';
 
 export const agentNameSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,59}$/, 'Use small letters, numbers and dashes.');
-const stepSchema = z.enum(STEPS);
+const slugSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+const nameSchema = z.string().trim().min(1).max(30);
+
+/** A column of the board. Its kind says what an agent does there. */
+const stepSchema = z.object({
+  id: slugSchema.refine((id) => id !== START && id !== DONE),
+  name: nameSchema,
+  kind: z.enum(KINDS),
+  /** `split`: the one before picks who. `turns`: whoever is free takes it. */
+  share: z.enum(['split', 'turns']).default('split'),
+});
 export type StepSchema = z.infer<typeof stepSchema>;
-const workStepSchema = z.enum(WORK_STEPS);
-export type WorkStepSchema = z.infer<typeof workStepSchema>;
+export type KindSchema = StepSchema['kind'];
+
+const blockSchema = z.object({ step: slugSchema, agent: agentNameSchema });
+export type BlockSchema = z.infer<typeof blockSchema>;
+
+/** `from` and `to` are block ids (see `toBlockId`), `start` or `done`. */
+const wireSchema = z.object({
+  from: z.string().max(110),
+  to: z.string().max(110),
+  /** `failed` sends work back, and only a check can do that. */
+  when: z.enum(['done', 'failed']),
+  ask: z.boolean(),
+  /** How often a ticket may be sent back along this wire. */
+  most: z.number().int().min(1).max(9),
+  /** Tells an agent with more than one way on when to go this way. */
+  hint: z.string().max(200).default(''),
+});
+export type WireSchema = z.infer<typeof wireSchema>;
+
+const routeSchema = z.object({
+  id: slugSchema,
+  name: nameSchema,
+  about: z.string().max(200),
+  blocks: z.array(blockSchema).max(40),
+  wires: z.array(wireSchema).max(500),
+});
+export type RouteSchema = z.infer<typeof routeSchema>;
 
 export const agentFormSchema = z.object({
   name: agentNameSchema,
@@ -32,14 +67,12 @@ export type AgentSchema = AgentFormSchema & {
 };
 
 export const flowSchema = z.object({
-  places: z
-    .array(z.object({ agent: agentNameSchema, step: workStepSchema }))
-    .max(40),
+  steps: z.array(stepSchema).min(1).max(12),
+  routes: z.array(routeSchema).max(12),
   mascots: z.record(z.string().max(60), z.string().max(40)),
-  /** `split`: each gets a part. `turns`: whoever is free takes the next. */
-  share: z.enum(['split', 'turns']),
-  askAfter: z.array(z.enum(['spec', 'todo', 'doing'])),
-  rounds: z.number().int().min(1).max(9),
+  /** One ticket stops here and waits for you, over all its loops together. */
+  mostRuns: z.number().int().min(2).max(50),
+  mostTokens: z.number().int().min(100_000).max(20_000_000),
   atOnce: z.number().int().min(1).max(5),
   /** No new work starts once this much of the 5-hour limit is used, in %. */
   pauseAt: z.number().int().min(10).max(100),
@@ -63,11 +96,18 @@ export const ticketSchema = z.object({
   /** The first ticket of the same request. Together they are merged. */
   request: z.number().int().positive(),
   title: z.string(),
-  step: stepSchema,
+  /** Empty until the first agent has picked one. */
+  route: z.string().default(''),
+  /** The id of its step, or `done`. */
+  step: z.string(),
   /** `yours`: it needs you. `ready`: it waits for the rest of its request. */
   state: z.enum(['waiting', 'working', 'yours', 'ready', 'done']),
-  /** `rounds`: it was sent back too often. `stuck`: see `problem`. */
-  need: z.enum(['go', 'rounds', 'stuck', 'merge']).nullable(),
+  /** `rounds`: sent back too often. `limit`, `stuck`: see `problem`. */
+  need: z.enum(['go', 'rounds', 'limit', 'stuck', 'merge']).nullable(),
+  /** Where it goes after your yes: a block id, or `done`. */
+  next: z.string().nullable().default(null),
+  /** The block that built it last. */
+  home: z.string().nullable().default(null),
   problem: z.string(),
   agent: z.string().nullable(),
   wish: z.string(),
@@ -79,11 +119,17 @@ export const ticketSchema = z.object({
     })
   ),
   rounds: z.number().int().min(0),
+  /** The `From` values are where you last said that it may go on. */
+  runCount: z.number().int().min(0).default(0),
+  runsFrom: z.number().int().min(0).default(0),
+  /** New tokens only: what Claude reads again from its cache is not in it. */
+  tokens: z.number().int().min(0).default(0),
+  tokensFrom: z.number().int().min(0).default(0),
   after: z.array(z.number()),
   /** What it is expected to change. Empty means it could be anything. */
   files: z.array(z.string().max(300)).max(50).default([]),
   runs: z.array(
-    z.object({ agent: z.string(), step: stepSchema, chatId: z.string() })
+    z.object({ agent: z.string(), step: z.string(), chatId: z.string() })
   ),
   at: z.number(),
 });

@@ -1,9 +1,17 @@
-import type { FlowSchema } from '~shared/board';
-import { WORK_STEPS } from '~shared/steps';
+import { listStarts } from './listStarts';
 
-export const listCrew = ({ places }: Pick<FlowSchema, 'places'>): string[] => {
-  const inOrder = WORK_STEPS.flatMap((step) =>
-    places.filter((place) => place.step === step)
+import type { FlowSchema } from '~shared/board';
+import { listUsable } from '~shared/routes/listUsable';
+
+/** Whoever starts comes first, the others follow the columns. */
+export const listCrew = (
+  flow: Pick<FlowSchema, 'routes' | 'steps'>
+): string[] => {
+  const usable = listUsable(flow);
+  const [first] = usable;
+  const blocks = usable.flatMap((route) => route.blocks);
+  const inOrder = flow.steps.flatMap(({ id }) =>
+    blocks.filter(({ step }) => step === id).map(({ agent }) => agent)
   );
-  return [...new Set(inOrder.map(({ agent }) => agent))];
+  return [...new Set([...(first ? listStarts(first) : []), ...inOrder])];
 };

@@ -95,6 +95,7 @@ export const Comms = ({
           key={ticket.id}
           project={project}
           board={board}
+          steps={flow.steps}
           ticket={ticket}
           onRun={(run) => onRun(run, ticket.id)}
           onChanges={() => onChanges(ticket.id)}

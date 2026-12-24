@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { Way } from './listWays';
 import type { SavedTicket } from './savedBoard';
 import { writeFollowUp, writePrompt } from './writePrompt';
 
@@ -21,22 +22,41 @@ const ticket: SavedTicket = {
   runs: [],
   at: 0,
   note: '',
-  builder: null,
+  route: 'feature',
+  next: null,
+  home: null,
+  runCount: 0,
+  runsFrom: 0,
+  tokens: 0,
+  tokensFrom: 0,
+  sent: {},
+  isBack: false,
   cut: null,
+  before: '',
+  hasActed: false,
+  isAllowed: false,
 };
+const way = (to: string, more: Partial<Way> = {}): Way => ({
+  ...{ key: to, route: 'feature', to, ask: false, hint: '' },
+  ...more,
+});
+const route = (id: string, name: string, about: string) => ({
+  ...{ id, name, about, blocks: [], wires: [] },
+});
 const props = {
+  ways: [way('review/reviewer')],
+  routes: [route('feature', 'Feature', 'Big things')],
   ticket,
   spec: 'The whole spec.',
   mates: [
-    { name: 'backend', description: 'Builds servers.', step: 'doing' },
-    { name: 'reviewer', description: 'Checks.', step: 'review' },
-  ] as const,
-  isSplit: true,
+    { name: 'backend', description: 'Builds servers.' },
+    { name: 'reviewer', description: 'Checks.' },
+  ],
   copy: 'D:\\copy',
   missing: [],
 };
 const write = (more: Partial<Parameters<typeof writePrompt>[0]>) =>
-  writePrompt({ ...props, mates: [...props.mates], step: 'doing', ...more });
+  writePrompt({ ...props, job: 'build', ...more });
 
 describe('writePrompt', () => {
   it('gives a builder the spec, the ticket and the checks', () => {
@@ -57,22 +77,48 @@ describe('writePrompt', () => {
     expect(text).toContain('The user added: Blue');
   });
   it('gives the first agent your own words', () => {
-    const text = write({ step: 'spec', spec: '' });
+    const text = write({ job: 'spec', spec: '' });
     expect(text).toContain('<request>\nTeachers want a file.\n</request>');
     expect(text).not.toContain('<ticket>');
     expect(write({ spec: '' })).toContain('<request>');
   });
-  it('names the builders to choose from', () => {
-    const text = write({ step: 'todo' });
-    expect(text).toContain('- backend: Builds servers.');
-    expect(text).not.toContain('- reviewer');
-    expect(write({ step: 'todo', isSplit: false })).toContain(
-      'Whoever is free'
+  it('names who can go on with it', () => {
+    const ways = [
+      way('doing/backend', { hint: 'it is about data' }),
+      way('doing/'),
+      way('done'),
+    ];
+    const text = write({ job: 'split', ways });
+    expect(text).toContain('Choose in `next` who goes on with each ticket:');
+    expect(text).toContain(
+      '- `doing/backend`: Backend: Builds servers. Choose this when: it is about data'
     );
+    expect(text).toContain('- `doing/`: whoever is free there');
+    expect(text).toContain('- `done`: nobody goes on with it');
+    expect(write({ job: 'split' })).not.toContain('`next`');
+  });
+  it('says what each route is for while none is picked', () => {
+    const ways = [
+      way('todo/manager', { key: 'feature: todo/manager' }),
+      way('done', { key: 'question: done', route: 'question' }),
+    ];
+    const routes = [...props.routes, route('question', 'Question', 'Why?')];
+    const open = { ...ticket, route: '' };
+    const text = write({ job: 'spec', ways, routes, ticket: open });
+    expect(text).toContain('- `question: done`: Question (Why?). nobody');
+    expect(write({ job: 'spec', ways, routes })).not.toContain('Question (');
+  });
+  it('lets only the last step commit, and never push', () => {
+    expect(write({})).toContain('Never commit, push or switch branches');
+    const inPlace = write({ job: 'commit', copy: null });
+    expect(inPlace).toContain('Stage only the files this ticket changed');
+    expect(inPlace).toContain('Never push');
+    expect(inPlace).not.toContain('Never commit');
+    expect(write({ job: 'commit' })).toContain('Do not commit: the app does');
   });
   it('only talks about git where there is a copy', () => {
-    expect(write({ step: 'review' })).toContain('git diff HEAD');
-    const text = write({ step: 'review', copy: null, mates: [] });
+    expect(write({ job: 'check' })).toContain('git diff HEAD');
+    const text = write({ job: 'check', copy: null, mates: [] });
     expect(text).not.toContain('git diff');
     expect(text).not.toContain('send_message');
   });
@@ -81,16 +127,16 @@ describe('writePrompt', () => {
 describe('writeFollowUp', () => {
   it('does not let new words replace work that was cut off', () => {
     const cut = { ...ticket, note: 'The user says: also b', cut: 'doing' };
-    const text = writeFollowUp('doing', cut as typeof ticket);
+    const text = writeFollowUp('build', cut as typeof ticket);
     expect(text).toMatch(/^The user says: also b\n\nYou were cut off/);
     expect(text).toContain('finish all of it');
     const done = { ...ticket, note: 'The user says: also b' };
-    expect(writeFollowUp('doing', done)).not.toContain('cut off');
+    expect(writeFollowUp('build', done)).not.toContain('cut off');
   });
   it('says what is new, or just to go on', () => {
-    expect(writeFollowUp('doing', ticket)).toContain('Go on where you stopped');
+    expect(writeFollowUp('build', ticket)).toContain('Go on where you stopped');
     const note = 'Backend says: done';
-    expect(writeFollowUp('review', { ...ticket, note })).toMatch(
+    expect(writeFollowUp('check', { ...ticket, note })).toMatch(
       /^Backend says: done\n\nIt was worked on again.+Add the button\.\n<\/ticket>$/s
     );
   });
