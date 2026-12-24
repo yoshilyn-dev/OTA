@@ -1,0 +1,696 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
+
+import type { createAgents } from '../agents/createAgents';
+import type { createAsks } from '../chats/createAsks';
+import type { createClaude } from '../claude/createClaude';
+import type { createCopies } from '../copies/createCopies';
+import { createStore } from '../createStore';
+
+import type { createSetup } from './createSetup';
+import {
+  addNote,
+  addRequest,
+  dropNote,
+  findStep,
+  finish,
+  moveOn,
+  pass,
+  passOn,
+  pickNext,
+  retry,
+  sendBack,
+  takeResult,
+  tell,
+} from './flow';
+import type { Limit } from './readLimit';
+import { readRules } from './readRules';
+import {
+  type SavedBoard,
+  type SavedTicket,
+  savedBoardSchema,
+} from './savedBoard';
+import { startRun } from './startRun';
+import { writeFollowUp, writePrompt } from './writePrompt';
+
+import type {
+  BoardMoodSchema,
+  BoardSchema,
+  FlowSchema,
+  SaidSchema,
+  WorkStepSchema,
+} from '~shared/board';
+import type { RequestPayload } from '~shared/contract';
+import { nameAgent } from '~shared/nameAgent';
+
+type Words = Omit<SaidSchema, 'id' | 'at'>;
+type Work = Pick<SavedBoard, 'tickets' | 'nextId' | 'requests'>;
+
+type Run = {
+  ticket: number;
+  request: number;
+  agent: string;
+  act: string;
+  live?: ReturnType<typeof startRun>;
+  ended?: 'stop' | 'pause' | 'drop';
+  over: Promise<void>;
+};
+
+type Board = {
+  saved: SavedBoard;
+  store: ReturnType<typeof createStore<SavedBoard>>;
+  flow: FlowSchema;
+  copies: boolean;
+  runs: Map<number, Run>;
+  asks: BoardSchema['asks'];
+  mails: Map<number, number>;
+  saving: Promise<void>;
+  held: Map<number, string>;
+  shows?: NodeJS.Timeout;
+};
+
+type Props = {
+  folder: string;
+  claude: Pick<ReturnType<typeof createClaude>, 'open'>;
+  asks: ReturnType<typeof createAsks>;
+  agents: Pick<ReturnType<typeof createAgents>, 'list'>;
+  setup: Pick<ReturnType<typeof createSetup>, 'readFlow'>;
+  copies: ReturnType<typeof createCopies>;
+  findChatEnd: (chatId: string) => Promise<number>;
+  checkFolder: (path: string) => Promise<void>;
+  emit: (board: BoardSchema) => void;
+};
+
+const SHOW_AFTER = 60;
+const MOST_DONE = 30;
+const MOST_SAID = 300;
+const MOST_SAVED = 300;
+const MOST_MAILS = 10;
+const STOPPED = {
+  state: 'yours',
+  need: 'stuck',
+  problem: 'You stopped it.',
+} as const;
+const MERGING = 'This is being merged right now.';
+const LEAVING = 'This is being thrown away right now.';
+const RULES = ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md'];
+
+const toFile = (project: string) => {
+  const path = resolve(project).toLowerCase();
+  const code = createHash('sha256').update(path).digest('hex').slice(0, 10);
+  return `${basename(path).replace(/[^a-z0-9]+/g, '-')}-${code}.json`;
+};
+
+const explain = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+const listNumbers = (ids: number[]) =>
+  ids.join(', ').replace(/, (\d+)$/, ' and $1');
+
+export const createBoards = (props: Props) => {
+  const { folder, claude, asks, agents, setup, copies, emit } = props;
+  const boards = new Map<string, Promise<Board>>();
+  const ready = new Set<Board>();
+  let limit: Limit | null = null;
+  let limitTimer: NodeJS.Timeout | undefined;
+  let closing = false;
+
+  const findRest = ({ pauseAt }: FlowSchema): BoardSchema['resting'] => {
+    if (!limit || limit.until < Date.now()) return null;
+    const used = Math.round(limit.used * 100);
+    return used >= pauseAt ? { used, until: limit.until } : null;
+  };
+
+  const describe = (board: Board): BoardSchema => {
+    const { saved, runs, flow } = board;
+    const done = saved.tickets.filter(({ step }) => step === 'done');
+    const old = new Set(done.slice(0, -MOST_DONE));
+    return {
+      project: saved.project,
+      tickets: saved.tickets
+        .filter((ticket) => !old.has(ticket))
+        .map(({ note, builder, cut, ...ticket }) => ({
+          ...ticket,
+          act: runs.get(ticket.id)?.act ?? '',
+        })),
+      asks: board.asks,
+      said: saved.said.slice(-MOST_SAID),
+      paused: saved.paused,
+      copies: board.copies,
+      resting: findRest(flow),
+    };
+  };
+
+  const show = (board: Board) => {
+    board.shows ??= setTimeout(() => {
+      board.shows = undefined;
+      if (!closing) emit(describe(board));
+    }, SHOW_AFTER);
+  };
+
+  const change = (
+    board: Board,
+    next: Partial<SavedBoard>,
+    said: Words[] = []
+  ) => {
+    const words = said.map((each) => ({
+      ...each,
+      id: randomUUID(),
+      at: Date.now(),
+    }));
+    const saved = { ...board.saved, ...next };
+    board.saved = {
+      ...saved,
+      tickets: saved.tickets.slice(-MOST_SAVED),
+      said: [...board.saved.said, ...words].slice(-MOST_SAID),
+    };
+    board.saving = board.store.change(() => board.saved).catch(console.error);
+    show(board);
+  };
+
+  const find = (board: Board, id: number) => {
+    const ticket = board.saved.tickets.find((each) => each.id === id);
+    if (ticket) return ticket;
+    throw new Error('This ticket is no longer on the board.');
+  };
+
+  const edit = (board: Board, id: number, part: Partial<SavedTicket>) => {
+    const tickets = board.saved.tickets.map((ticket) =>
+      ticket.id === id ? { ...ticket, ...part } : ticket
+    );
+    change(board, { tickets });
+  };
+
+  const say = (board: Board, text: string, ticket: number | null) =>
+    change(board, {}, [{ from: 'you', to: null, ticket, text }]);
+
+  const hold = async <T>(
+    board: Board,
+    request: number,
+    why: string,
+    work: () => Promise<T>
+  ) => {
+    board.held.set(request, why);
+    try {
+      return await work();
+    } finally {
+      board.held.delete(request);
+    }
+  };
+
+  const openFree = async (project: string, id: number) => {
+    const board = await open(project);
+    const why = board.held.get(find(board, id).request);
+    if (why) throw new Error(why);
+    return board;
+  };
+
+  const refresh = async (board: Board) => {
+    const { project, tickets } = board.saved;
+    board.flow = await setup.readFlow(project);
+    const isBusy = tickets.some(({ step }) =>
+      ['doing', 'review'].includes(step)
+    );
+    if (!isBusy) board.copies = await copies.canCopy(project);
+  };
+
+  const read = async (project: string, file: string): Promise<Board> => {
+    const store = createStore(join(folder, file), savedBoardSchema, {
+      project,
+      nextId: 1,
+      paused: false,
+      tickets: [],
+      said: [],
+      requests: {},
+    });
+    const saved = await store.read();
+    const board: Board = {
+      saved,
+      store,
+      flow: await setup.readFlow(project),
+      copies: await copies.canCopy(project),
+      runs: new Map(),
+      asks: [],
+      mails: new Map(),
+      saving: Promise.resolve(),
+      held: new Map(),
+    };
+    // Nothing starts by itself when you open the app.
+    const cut = saved.tickets.filter(
+      ({ state }) =>
+        state === 'working' || (state === 'waiting' && !saved.paused)
+    );
+    if (cut.length) {
+      const tickets = saved.tickets.map((ticket) =>
+        cut.includes(ticket) ? { ...ticket, state: 'waiting' as const } : ticket
+      );
+      const text = `The app was closed before ${listNumbers(cut.map(({ id }) => id))} got done. Resume to go on.`;
+      change(board, { tickets, paused: true }, [
+        { from: 'you', to: null, ticket: null, text },
+      ]);
+    }
+    ready.add(board);
+    return board;
+  };
+
+  const open = async (project: string): Promise<Board> => {
+    await props.checkFolder(project);
+    const file = toFile(project);
+    const known = boards.get(file) ?? read(project, file);
+    boards.set(file, known);
+    known.catch(() => boards.delete(file));
+    return known;
+  };
+
+  const openAll = async () => {
+    const files = await readdir(folder).catch(() => []);
+    await Promise.all(
+      files
+        .filter((file) => file.endsWith('.json') && !boards.has(file))
+        .map(async (file) => {
+          const text = await readFile(join(folder, file), 'utf8');
+          const { project } = savedBoardSchema.parse(JSON.parse(text));
+          await open(project);
+        })
+        // Its folder can be gone, or no longer trusted.
+        .map((opening) => opening.catch(() => undefined))
+    );
+  };
+
+  const countRuns = () =>
+    [...ready].reduce((sum, { runs }) => sum + runs.size, 0);
+
+  const startWaiting = (board: Board) => {
+    const { flow, saved, copies: isCopy } = board;
+    const moved = moveOn(flow, saved, isCopy);
+    if (moved !== saved) change(board, moved);
+    while (
+      !closing &&
+      !board.saved.paused &&
+      !findRest(flow) &&
+      countRuns() < flow.atOnce
+    ) {
+      const running = [...board.runs.values()];
+      const tickets = board.saved.tickets.map((ticket) =>
+        board.held.has(ticket.request)
+          ? { ...ticket, state: 'working' as const }
+          : ticket
+      );
+      const work = { ...board.saved, tickets };
+      const next = pickNext(flow, work, running, isCopy);
+      if (!next) return;
+      start(board, next);
+    }
+  };
+
+  const goOn = () => {
+    for (const board of ready) startWaiting(board);
+  };
+
+  const takeLimit = (next: Limit) => {
+    const isSame = limit?.used === next.used && limit.until === next.until;
+    limit = next;
+    if (isSame) return;
+    clearTimeout(limitTimer);
+    limitTimer = setTimeout(
+      () => {
+        for (const board of ready) show(board);
+        goOn();
+      },
+      Math.max(0, next.until - Date.now()) + 5000
+    );
+    for (const board of ready) show(board);
+  };
+
+  const deliver = (board: Board, run: Run, to: string, text: string) => {
+    const name = to.trim().toLowerCase().replace(/\s+/g, '-');
+    const { ticket, request, agent } = run;
+    const words = (receiver: string) => [
+      { from: agent, to: receiver, ticket, text },
+    ];
+    if (name === 'user' || name === 'you') {
+      change(board, {}, words('you'));
+      return 'The user can read it now. Do not wait for an answer.';
+    }
+    const count = (board.mails.get(ticket) ?? 0) + 1;
+    if (count > MOST_MAILS) {
+      return 'Those were enough messages for this ticket. Go on without more.';
+    }
+    const mate = board.saved.tickets.find(
+      (each) =>
+        each.request === request &&
+        each.id !== ticket &&
+        each.agent === name &&
+        (each.state === 'working' || each.state === 'waiting')
+    );
+    if (!mate)
+      return `${to} is not working on this request. Go on without them.`;
+    board.mails.set(ticket, count);
+    const said = `${nameAgent(agent)} says to you: ${text}`;
+    edit(board, mate.id, { note: addNote(mate, said) });
+    change(board, {}, words(name));
+    return board.runs.get(mate.id)?.live?.say(said)
+      ? 'Delivered. If they answer, it arrives by itself.'
+      : 'They will read it when they go on. Do not wait for an answer.';
+  };
+
+  const prepare = async (board: Board, run: Run) => {
+    const { project } = board.saved;
+    const { flow } = board;
+    const ticket = find(board, run.ticket);
+    const step = ticket.step as WorkStepSchema;
+    const all = await agents.list(project);
+    const agent = all.find(({ name }) => name === run.agent);
+    if (!agent) throw new Error(`${nameAgent(run.agent)} has no md file.`);
+    const place = board.copies
+      ? await copies.open(project, run.request, flow.bring)
+      : { folder: project, root: project, copy: project };
+
+    const old = ticket.runs.find(
+      (each) => each.agent === run.agent && each.step === step
+    );
+    const isResumed = !!old && (await props.findChatEnd(old.chatId)) > 0;
+    const chatId = isResumed ? old.chatId : randomUUID();
+    const mates = flow.places
+      .filter(({ agent: name }) => name !== run.agent)
+      .map((mate) => ({
+        name: mate.agent,
+        step: mate.step,
+        description:
+          all.find(({ name }) => name === mate.agent)?.description ?? '',
+      }));
+    const missing = [...RULES, ...agent.reads].filter(
+      (path) =>
+        !existsSync(join(place.folder, path)) && existsSync(join(project, path))
+    );
+    return {
+      agent,
+      step,
+      place,
+      chatId,
+      isResumed,
+      rules: await readRules(project),
+      write: (now: SavedTicket) =>
+        isResumed
+          ? writeFollowUp(step, now)
+          : writePrompt({
+              step,
+              ticket: now,
+              spec: board.saved.requests[run.request]?.spec ?? '',
+              mates,
+              isSplit: flow.share === 'split',
+              copy: board.copies ? place.copy : null,
+              missing: missing.map((path) => join(project, path)),
+            }),
+    };
+  };
+
+  const settle = (
+    board: Board,
+    run: Run,
+    outcome: Awaited<ReturnType<typeof startRun>['finished']>
+  ) => {
+    const { ticket } = run;
+    if (closing || run.ended === 'drop') return;
+    // It can have been done just before you stopped it.
+    if (outcome.kind === 'result') {
+      const { flow, saved, copies: isCopy } = board;
+      const late = find(board, ticket).note;
+      const next = takeResult(flow, saved, ticket, outcome.result, isCopy);
+      const work = passOn(next.work, ticket, late, isCopy);
+      return change(board, work, next.said);
+    }
+    if (run.ended === 'pause') return edit(board, ticket, { state: 'waiting' });
+    if (
+      outcome.kind === 'failed' &&
+      limit?.used === 1 &&
+      findRest(board.flow)
+    ) {
+      return edit(board, ticket, { state: 'waiting' });
+    }
+    if (run.ended === 'stop') return edit(board, ticket, STOPPED);
+    const problem =
+      outcome.kind === 'failed'
+        ? outcome.problem
+        : 'It stopped because you said no.';
+    edit(board, ticket, { ...STOPPED, problem });
+  };
+
+  const work = async (board: Board, run: Run) => {
+    const { ticket, agent } = run;
+    try {
+      const { write, ...plan } = await prepare(board, run);
+      if (run.ended || closing) return settle(board, run, { kind: 'stopped' });
+      const { chatId, step } = plan;
+      const now = find(board, ticket);
+      const others = now.runs.filter(
+        (each) => each.agent !== agent || each.step !== step
+      );
+      const runs = [...others, { agent, step, chatId }];
+      edit(board, ticket, { runs, cut: step });
+      run.live = startRun({
+        ...plan,
+        prompt: write(now),
+        note: now.note,
+        claude,
+        asks,
+        onSend: (to, text) => deliver(board, run, to, text),
+        onRead: (said) => {
+          const { note } = find(board, ticket);
+          edit(board, ticket, { note: said.reduce(dropNote, note) });
+        },
+        onAct: (act) => {
+          run.act = act;
+          show(board);
+        },
+        onAsk: (ask) => {
+          board.asks = [...board.asks, { ticket, agent, ask }];
+          show(board);
+        },
+        onAnswered: (askId) => {
+          board.asks = board.asks.filter(({ ask }) => ask.id !== askId);
+          show(board);
+        },
+        onLimit: takeLimit,
+      });
+      settle(board, run, await run.live.finished);
+    } catch (error) {
+      settle(board, run, { kind: 'failed', problem: explain(error) });
+    }
+  };
+
+  const start = (board: Board, next: { ticket: number; agent: string }) => {
+    const { request } = find(board, next.ticket);
+    const run: Run = {
+      ...next,
+      request,
+      act: '',
+      over: Promise.resolve(),
+    };
+    board.runs.set(next.ticket, run);
+    edit(board, next.ticket, {
+      state: 'working',
+      agent: next.agent,
+      need: null,
+      problem: '',
+    });
+    run.over = work(board, run).finally(() => {
+      board.runs.delete(next.ticket);
+      board.asks = board.asks.filter(({ ticket }) => ticket !== next.ticket);
+      show(board);
+      goOn();
+    });
+  };
+
+  const end = (run: Run, why: Run['ended']) => {
+    run.ended ??= why;
+    run.live?.stop();
+    return run.over;
+  };
+
+  const apply = (board: Board, next: Work, said: Words[] = []) => {
+    change(board, next, said);
+    startWaiting(board);
+  };
+
+  const listRequest = (board: Board, id: number) => {
+    const { request } = find(board, id);
+    const tickets = board.saved.tickets.filter(
+      (each) => each.request === request && each.step !== 'done'
+    );
+    return { request, ids: tickets.map((ticket) => ticket.id), tickets };
+  };
+
+  const create = async ({ project, text }: RequestPayload<'createTicket'>) => {
+    const board = await open(project);
+    await refresh(board);
+    const { flow, saved } = board;
+    // It checks that somebody can build it, before anything is made.
+    addRequest(flow, saved, text);
+    const nextId = board.copies
+      ? await copies.reserve(project, saved.nextId)
+      : saved.nextId;
+    const next = addRequest(flow, { ...board.saved, nextId }, text);
+    const step = findStep(flow);
+    const to = flow.places.find((place) => place.step === step)?.agent ?? null;
+    if (!board.copies && !saved.tickets.length) {
+      const why =
+        'This folder has no git history yet, so agents change your files directly, one request at a time.';
+      say(board, why, null);
+    }
+    apply(board, next, [{ from: 'you', to, ticket: nextId, text }]);
+    return { ticket: nextId };
+  };
+
+  const message = async (payload: RequestPayload<'messageTicket'>) => {
+    const { project, ticket, text } = payload;
+    const board = await openFree(project, ticket);
+    const { flow, saved, copies: isCopy } = board;
+    const next = tell(flow, saved, ticket, text, isCopy);
+    const running = [...board.runs.values()].filter(({ ended }) => !ended);
+    apply(board, next.work, next.said);
+    for (const said of next.said) {
+      const run = running.find((each) => each.ticket === said.ticket);
+      run?.live?.say(`The user says: ${said.text}`);
+    }
+  };
+
+  const merge = async ({ project, ticket }: RequestPayload<'mergeTicket'>) => {
+    const board = await openFree(project, ticket);
+    const { request, tickets, ids } = listRequest(board, ticket);
+    const asked = tickets.find(({ need }) => need === 'merge');
+    const isReady = tickets.every(
+      ({ state, need }) => state === 'ready' || need === 'merge'
+    );
+    if (!asked || !isReady) {
+      throw new Error('This is not ready to be merged yet.');
+    }
+    if ([...board.held.values()].includes(MERGING)) {
+      throw new Error('One merge at a time, please.');
+    }
+    const { title, id } = asked;
+    const line = board.saved.requests[request]?.commit.trim().split('\n')[0];
+    const name = `feat: ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
+    await hold(board, request, MERGING, async () => {
+      const done = await copies.merge(project, request, line || name);
+      const files = done.conflicts.join(', ');
+      if (files) {
+        const note = `The project changed in the meantime, and git could not put these files together: ${files}. Solve the conflict marks in them so that both changes keep working. Everything else was reviewed already.`;
+        change(board, sendBack(board.saved, id, note, board.copies));
+        const why = `Your folder changed in the same places (${files}), so ${id} goes back to be fitted in.`;
+        return say(board, why, id);
+      }
+      change(board, finish(board.saved, request));
+      say(board, `You merged ${listNumbers(ids)}.`, id);
+      await copies.remove(project, request).catch((error) => {
+        const why = `The separate copy could not be removed: ${explain(error)}`;
+        say(board, why, id);
+      });
+    });
+    startWaiting(board);
+  };
+
+  const discard = async (payload: RequestPayload<'discardTicket'>) => {
+    const { project, ticket } = payload;
+    const board = await openFree(project, ticket);
+    const { request, ids, tickets: all } = listRequest(board, ticket);
+    if (!ids.length) throw new Error('This ticket is done already.');
+    const runs = [...board.runs.values()].filter(
+      (run) => run.request === request
+    );
+    await hold(board, request, LEAVING, async () => {
+      await Promise.all(runs.map((run) => end(run, 'drop')));
+      try {
+        if (board.copies) await copies.remove(project, request);
+      } catch (error) {
+        const open = all.filter(({ state }) =>
+          ['waiting', 'working'].includes(state)
+        );
+        for (const { id } of open) edit(board, id, STOPPED);
+        throw error;
+      }
+      const tickets = board.saved.tickets.filter(({ id }) => !ids.includes(id));
+      const { [request]: _, ...requests } = board.saved.requests;
+      change(board, { tickets, requests });
+      const kept = board.copies
+        ? ''
+        : ' What they changed in your folder stays.';
+      say(board, `You threw away ${listNumbers(ids)}.${kept}`, null);
+    });
+    startWaiting(board);
+  };
+
+  const pause = async ({ project, paused }: RequestPayload<'pauseBoard'>) => {
+    const board = await open(project);
+    change(board, { paused });
+    if (!paused) return startWaiting(board);
+    await Promise.all([...board.runs.values()].map((run) => end(run, 'pause')));
+  };
+
+  const list = async (): Promise<BoardMoodSchema[]> => {
+    await openAll();
+    return [...ready].map(({ saved, runs, asks: waiting }) => ({
+      project: saved.project,
+      working: runs.size,
+      yours:
+        saved.tickets.filter(({ state }) => state === 'yours').length +
+        new Set(waiting.map(({ ticket }) => ticket)).size,
+    }));
+  };
+
+  type Payload = RequestPayload<'passTicket'>;
+  return {
+    list,
+    read: async (project: string) => {
+      const board = await open(project);
+      await refresh(board);
+      return describe(board);
+    },
+    refresh: async (project: string) => {
+      const board = await open(project);
+      await refresh(board);
+      show(board);
+      startWaiting(board);
+    },
+    create,
+    message,
+    pass: async ({ project, ticket }: Payload) => {
+      const board = await openFree(project, ticket);
+      apply(board, pass(board.flow, board.saved, ticket, board.copies));
+    },
+    retry: async ({ project, ticket }: Payload) => {
+      const board = await openFree(project, ticket);
+      apply(board, retry(board.saved, ticket));
+    },
+    stop: async ({ project, ticket }: Payload) => {
+      const run = (await openFree(project, ticket)).runs.get(ticket);
+      if (run) await end(run, 'stop');
+    },
+    listChanges: async ({ project, ticket }: Payload) => {
+      const board = await open(project);
+      if (!board.copies) return [];
+      return copies.listChanges(project, find(board, ticket).request);
+    },
+    merge,
+    discard,
+    pause,
+    isTicketChat: (chatId: string) =>
+      [...ready].some(({ saved }) =>
+        saved.tickets.some(({ runs }) =>
+          runs.some((each) => each.chatId === chatId)
+        )
+      ),
+    findMood: (): 'asking' | 'working' | 'quiet' => {
+      if ([...ready].some((board) => board.asks.length)) return 'asking';
+      return countRuns() ? 'working' : 'quiet';
+    },
+    closeAll: async () => {
+      closing = true;
+      clearTimeout(limitTimer);
+      for (const { shows } of ready) clearTimeout(shows);
+      await Promise.all([...ready].map(({ saving }) => saving));
+    },
+  };
+};

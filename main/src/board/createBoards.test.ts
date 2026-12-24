@@ -1,0 +1,723 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type {
+  CanUseTool,
+  HookCallback,
+  Options,
+} from '@anthropic-ai/claude-agent-sdk';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createAgents } from '../agents/createAgents';
+import { createAsks } from '../chats/createAsks';
+
+import { createBoards } from './createBoards';
+
+import type { BoardSchema, FlowSchema } from '~shared/board';
+
+type Props = Parameters<typeof createBoards>[0];
+type Session = {
+  name: string;
+  options: Options;
+  pushed: string[];
+  isClosed: boolean;
+  linger: number;
+  send: (message: unknown) => void;
+  read: () => void;
+  hand: (value: unknown) => void;
+};
+
+const createFake = () => {
+  const sessions: Session[] = [];
+  const fake = { sessions, checkPlan: async () => {} };
+  const open = (options: Options) => {
+    const waiting: unknown[] = [];
+    let wake: (() => void) | undefined;
+    const ids: string[] = [];
+    const session: Session = {
+      name: options.agent ?? '',
+      options,
+      pushed: [],
+      isClosed: false,
+      linger: 0,
+      send: (message) => {
+        waiting.push(message);
+        wake?.();
+      },
+      read: () => {
+        for (const uuid of ids.splice(0)) session.send({ type: 'user', uuid });
+      },
+      hand: (structured_output) => {
+        session.read();
+        const subtype = 'success';
+        session.send({
+          type: 'result',
+          subtype,
+          result: '',
+          structured_output,
+        });
+      },
+    };
+    sessions.push(session);
+    const query = {
+      async *[Symbol.asyncIterator]() {
+        try {
+          while (!session.isClosed) {
+            const next = waiting.shift();
+            if (next instanceof Error) throw next;
+            if (next) yield next;
+            else
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+          }
+        } finally {
+          if (session.linger) await later(session.linger);
+        }
+      },
+      interrupt: async () =>
+        session.send({ type: 'result', subtype: 'error', errors: [] }),
+    };
+    return {
+      query,
+      push: ({ id, text }: { id: string; text: string }) => {
+        ids.push(id);
+        session.pushed.push(text);
+      },
+      lastWords: () => '',
+      checkPlan: () => fake.checkPlan(),
+      close: () => {
+        session.isClosed = true;
+        wake?.();
+      },
+    };
+  };
+  return Object.assign(fake, {
+    claude: { open } as unknown as Props['claude'],
+  });
+};
+
+const FLOW: FlowSchema = {
+  places: [],
+  mascots: {},
+  share: 'split',
+  askAfter: [],
+  rounds: 2,
+  atOnce: 3,
+  pauseAt: 80,
+  bring: ['.env'],
+};
+const SPEC = { title: 'File', spec: 'Spec', checks: ['Works'], message: 'Go.' };
+const part = (agent: string) => ({
+  title: agent,
+  agent,
+  brief: '',
+  checks: [],
+  after: [],
+  message: 'Yours.',
+});
+const SPLIT = {
+  tickets: [part('backend'), part('frontend')],
+  commit: 'feat: add the file',
+};
+const BUILT = { done: true, message: 'Built.' };
+const GOOD = { passed: true, checks: [true], message: 'Good.' };
+
+const later = (time = 15) =>
+  new Promise((resolve) => setTimeout(resolve, time));
+const SOON = { interval: 5, timeout: 3000 };
+const until = <T>(read: () => T | undefined | false) =>
+  vi.waitFor(() => {
+    const value = read();
+    if (!value) throw new Error('not yet');
+    return value;
+  }, SOON);
+
+describe('createBoards', () => {
+  let root: string;
+  let project: string;
+  let fake: ReturnType<typeof createFake>;
+  let flow: FlowSchema;
+  let boards: ReturnType<typeof createBoards>;
+  let asks: ReturnType<typeof createAsks>;
+  let shown: BoardSchema | undefined;
+  let conflicts: string[];
+  const copies = {
+    canCopy: vi.fn(async () => true),
+    reserve: vi.fn(async (_: string, atLeast: number) => atLeast),
+    open: vi.fn(async () => ({ root: project, copy: root, folder: root })),
+    listChanges: vi.fn(async () => []),
+    merge: vi.fn(async () => ({ conflicts })),
+    remove: vi.fn(async () => undefined),
+    listLeftOut: vi.fn(async () => []),
+  };
+
+  const start = () => {
+    fake = createFake();
+    asks = createAsks();
+    const agents = createAgents(join(root, 'user'));
+    boards = createBoards({
+      folder: join(root, 'boards'),
+      claude: fake.claude,
+      asks,
+      agents,
+      setup: { readFlow: async () => flow },
+      copies,
+      findChatEnd: async (id) => (id ? 1 : 0),
+      checkFolder: async (path) => {
+        if (path !== project) throw new Error('not trusted');
+      },
+      emit: (board) => {
+        shown = board;
+      },
+    });
+    return agents;
+  };
+  const at = (name: string, nth = 0) =>
+    until(() => fake.sessions.filter((each) => each.name === name)[nth]);
+  const look = async () =>
+    (await boards.read(project)).tickets.map(({ id, step, state, need }) =>
+      [id, step, need ?? state].join(' ')
+    );
+  const settled = (expected: string[]) =>
+    vi.waitFor(async () => expect(await look()).toEqual(expected), SOON);
+  const say = async () =>
+    (await boards.read(project)).said.map(
+      ({ from, to, text }) => `${from} > ${to}: ${text}`
+    );
+  const startBuilding = async () => {
+    await boards.create({ project, text: 'A file please' });
+    (await at('translator')).hand(SPEC);
+    (await at('project-manager')).hand(SPLIT);
+    return [await at('backend'), await at('frontend')] as const;
+  };
+
+  const startOne = async () => {
+    await boards.create({ project, text: 'One' });
+    return at('translator');
+  };
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), 'office-board-'));
+    project = join(root, 'shop');
+    mkdirSync(project);
+    conflicts = [];
+    flow = { ...FLOW };
+    const agents = start();
+    const team = await agents.startTeam(project);
+    flow = { ...FLOW, ...team };
+    vi.clearAllMocks();
+    copies.canCopy.mockResolvedValue(true);
+  });
+  afterEach(async () => {
+    await boards.closeAll();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('takes a request from your words to a merge', async () => {
+    writeFileSync(join(project, 'CLAUDE.md'), 'Rules');
+    expect(await boards.create({ project, text: 'A file please' })).toEqual({
+      ticket: 1,
+    });
+    const translator = await at('translator');
+    expect(translator.options).toMatchObject({
+      cwd: root,
+      agent: 'translator',
+      model: 'haiku',
+      permissionMode: 'auto',
+      agents: {
+        translator: {
+          tools: [
+            'Read',
+            'Grep',
+            'Glob',
+            'AskUserQuestion',
+            'mcp__office__send_message',
+          ],
+        },
+      },
+    });
+    expect(copies.open).toHaveBeenCalledWith(project, 1, ['.env']);
+    await until(() => translator.pushed.length);
+    expect(translator.pushed[0]).toContain('A file please');
+    expect(translator.pushed[0]).toContain(join(project, 'CLAUDE.md'));
+    translator.hand(SPEC);
+    (await at('project-manager')).hand(SPLIT);
+    const backend = await at('backend');
+    expect(translator.isClosed).toBe(true);
+    backend.send({
+      type: 'assistant',
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            id: 'x',
+            name: 'Edit',
+            input: { file_path: join(root, 'a.ts') },
+          },
+        ],
+      },
+    });
+    await until(() => shown?.tickets[0]?.act === 'Edit a.ts');
+    backend.hand(BUILT);
+    (await at('frontend')).hand(BUILT);
+    const reviewer = await at('reviewer');
+    await until(() => reviewer.pushed.length);
+    expect(reviewer.pushed[0]).toContain('Backend says: Built.');
+    reviewer.hand(GOOD);
+    (await at('reviewer', 1)).hand(GOOD);
+    await settled(['1 review merge', '2 review ready']);
+    expect(copies.merge).not.toHaveBeenCalled();
+    await boards.merge({ project, ticket: 2 });
+    expect(copies.merge).toHaveBeenCalledWith(project, 1, 'feat: add the file');
+    expect(copies.remove).toHaveBeenCalledWith(project, 1);
+    await settled(['1 done done', '2 done done']);
+    expect((await say()).at(-1)).toBe('you > null: You merged 1 and 2.');
+    expect(boards.findMood()).toBe('quiet');
+    await expect(boards.merge({ project, ticket: 1 })).rejects.toThrow('ready');
+    await expect(
+      boards.message({ project, ticket: 1, text: 'more' })
+    ).rejects.toThrow('done');
+  });
+
+  it('starts no more agents at once than you want', async () => {
+    flow = { ...flow, atOnce: 1 };
+    await boards.create({ project, text: 'One' });
+    await boards.create({ project, text: 'Two' });
+    (await at('translator')).hand(SPEC);
+    const manager = await at('project-manager');
+    await later();
+    expect(fake.sessions).toHaveLength(2);
+    manager.hand(SPLIT);
+    await at('backend');
+    await later();
+    expect(fake.sessions).toHaveLength(3);
+  });
+
+  it('gives a builder the reason when review sends it back', async () => {
+    const [backend, frontend] = await startBuilding();
+    backend.hand(BUILT);
+    frontend.hand(BUILT);
+    const no = { passed: false, checks: [false], message: 'It crashes.' };
+    (await at('reviewer')).hand(no);
+    const again = await at('backend', 1);
+    expect(again.options.resume).toBe(backend.options.sessionId);
+    await until(() => again.pushed.length);
+    expect(again.pushed[0]).toMatch(/^Reviewer sent it back: It crashes\./);
+    const { tickets } = await boards.read(project);
+    again.read();
+    await later();
+    await boards.stop({ project, ticket: 1 });
+    await boards.retry({ project, ticket: 1 });
+    (await at('reviewer', 1)).hand(GOOD);
+    const third = await at('backend', 2);
+    await until(() => third.pushed.length);
+    expect(third.pushed[0]).toContain('Go on where you stopped');
+    expect(tickets[0]).toMatchObject({
+      rounds: 1,
+      checks: [{ state: 'failed' }],
+      runs: expect.objectContaining({ length: 4 }),
+    });
+  });
+
+  it('passes on what you say to an agent that is working', async () => {
+    const [backend] = await startBuilding();
+    await boards.message({ project, ticket: 1, text: 'Make it fast' });
+    await until(() => backend.pushed.length === 2);
+    expect(backend.pushed[1]).toBe('The user says: Make it fast');
+    const { tickets } = await boards.read(project);
+    expect(tickets[0]?.brief).toBe('The user added: Make it fast');
+    backend.send({ type: 'result', subtype: 'success', result: '' });
+    await later();
+    expect(await look()).toEqual(['1 doing working', '2 doing working']);
+    backend.hand(BUILT);
+    await settled(['1 review waiting', '2 doing working']);
+  });
+
+  it('passes on what you say before an agent is ready', async () => {
+    let go = () => {};
+    fake.checkPlan = () =>
+      new Promise<void>((resolve) => {
+        go = resolve;
+      });
+    const { ticket } = await boards.create({ project, text: 'One' });
+    await boards.message({ project, ticket, text: 'Only this year' });
+    const translator = await at('translator');
+    await boards.message({ project, ticket, text: 'And short' });
+    expect(translator.pushed).toHaveLength(0);
+    go();
+    await until(() => translator.pushed.length);
+    await later();
+    expect(translator.pushed).toHaveLength(1);
+    expect(translator.pushed[0]).toMatch(
+      /<note>\nThe user says: Only this year\n<\/note>\n\nThe user says: And short$/
+    );
+    fake.checkPlan = async () => {};
+    translator.read();
+    await later();
+    await boards.stop({ project, ticket });
+    await boards.retry({ project, ticket });
+    const again = await at('translator', 1);
+    await until(() => again.pushed.length);
+    expect(again.pushed[0]).toBe('Go on where you stopped, then hand over.');
+  });
+
+  it('lets agents talk to each other, but not without end', async () => {
+    const [backend, frontend] = await startBuilding();
+    await until(() => backend.pushed.length && frontend.pushed.length);
+    const { office } = frontend.options.mcpServers as unknown as Record<
+      string,
+      { instance: { _registeredTools: Record<string, { handler: unknown }> } }
+    >;
+    const send = office?.instance._registeredTools.send_message
+      ?.handler as unknown as (
+      words: { to: string; text: string },
+      more: unknown
+    ) => Promise<{ content: { text: string }[] }>;
+    const tellIt = async (to: string) =>
+      (await send({ to, text: 'Which name?' }, {})).content[0]?.text;
+    expect(await tellIt('Backend')).toContain('Delivered');
+    expect(backend.pushed[1]).toBe('Frontend says to you: Which name?');
+    expect(await say()).toContain('frontend > backend: Which name?');
+    expect(await tellIt('reviewer')).toContain('not working');
+    expect(await tellIt('user')).toContain('user can read it');
+    for (let i = 0; i < 9; i += 1) await tellIt('backend');
+    expect(await tellIt('backend')).toContain('enough messages');
+  });
+
+  it('keeps agents in their copy', async () => {
+    const [backend] = await startBuilding();
+    const guard = backend.options.hooks?.PreToolUse?.[0]
+      ?.hooks[0] as HookCallback;
+    const input = {
+      hook_event_name: 'PreToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: 'git push' },
+      cwd: root,
+    } as Parameters<HookCallback>[0];
+    const signal = new AbortController().signal;
+    expect(await guard(input, undefined, { signal })).toMatchObject({
+      hookSpecificOutput: { permissionDecision: 'deny' },
+    });
+  });
+
+  it('shows what an agent asks you, and passes on your answer', async () => {
+    const [backend] = await startBuilding();
+    const ask = backend.options.canUseTool as CanUseTool;
+    const answered = ask('Bash', { command: 'npm i x' }, {
+      signal: new AbortController().signal,
+      toolUseID: 'x',
+    } as Parameters<CanUseTool>[2]);
+    const [waiting] = await until(() =>
+      shown?.asks.length ? shown.asks : undefined
+    );
+    expect(waiting).toMatchObject({ ticket: 1, agent: 'backend' });
+    expect(boards.findMood()).toBe('asking');
+    expect(await boards.list()).toEqual([{ project, working: 2, yours: 1 }]);
+    asks.answer({ askId: waiting?.ask.id ?? '', choice: 'once' });
+    expect(await answered).toMatchObject({ behavior: 'allow' });
+    await until(() => shown?.asks.length === 0);
+  });
+
+  it('stops one agent, and goes on where it was', async () => {
+    const [backend] = await startBuilding();
+    await boards.stop({ project, ticket: 1 });
+    expect((await boards.read(project)).tickets[0]).toMatchObject({
+      need: 'stuck',
+      problem: 'You stopped it.',
+    });
+    expect(backend.isClosed).toBe(true);
+    await boards.retry({ project, ticket: 1 });
+    const again = await at('backend', 1);
+    await until(() => again.pushed.length);
+    expect(again.pushed[0]).toContain('Go on where you stopped');
+  });
+
+  it('says why an agent failed', async () => {
+    const [backend] = await startBuilding();
+    backend.send(new Error('exited with code 1'));
+    await settled(['1 doing stuck', '2 doing working']);
+    const { tickets } = await boards.read(project);
+    expect(tickets[0]?.problem).toBe('exited with code 1');
+  });
+
+  it('pauses everybody and resumes', async () => {
+    await startBuilding();
+    await boards.pause({ project, paused: true });
+    expect(await look()).toEqual(['1 doing waiting', '2 doing waiting']);
+    await later();
+    expect(fake.sessions).toHaveLength(4);
+    await boards.pause({ project, paused: false });
+    await at('backend', 1);
+    await at('frontend', 1);
+  });
+
+  it('rests when too much of the limit is used', async () => {
+    await boards.create({ project, text: 'One' });
+    const translator = await at('translator');
+    const until_ = Math.round(Date.now() / 1000) + 3600;
+    translator.send({
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'allowed_warning',
+        rateLimitType: 'five_hour',
+        utilization: 0.84,
+        resetsAt: until_,
+      },
+    });
+    translator.hand(SPEC);
+    await settled(['1 todo waiting']);
+    await later();
+    expect(fake.sessions).toHaveLength(1);
+    expect((await boards.read(project)).resting).toEqual({
+      used: 84,
+      until: until_ * 1000,
+    });
+    flow = { ...flow, pauseAt: 90 };
+    await boards.refresh(project);
+    await at('project-manager');
+  });
+
+  it('waits when the limit cuts an agent off', async () => {
+    await boards.create({ project, text: 'One' });
+    const translator = await at('translator');
+    const resetsAt = Math.round(Date.now() / 1000) + 3600;
+    const rate_limit_info = { status: 'rejected', resetsAt };
+    translator.send({ type: 'rate_limit_event', rate_limit_info });
+    const result = 'You hit your limit';
+    const subtype = 'success';
+    translator.send({ type: 'result', subtype, is_error: true, result });
+    await settled(['1 spec waiting']);
+  });
+
+  it('throws a request away, also while agents work on it', async () => {
+    const [backend, frontend] = await startBuilding();
+    await boards.discard({ project, ticket: 2 });
+    expect(backend.isClosed && frontend.isClosed).toBe(true);
+    expect(copies.remove).toHaveBeenCalledWith(project, 1);
+    expect(await look()).toEqual([]);
+    expect(await boards.create({ project, text: 'New' })).toEqual({
+      ticket: 3,
+    });
+  });
+
+  it('sends a request back when your folder clashes with it', async () => {
+    flow = { ...flow, places: [{ agent: 'backend', step: 'doing' }] };
+    await boards.create({ project, text: 'Quick fix' });
+    (await at('backend')).hand(BUILT);
+    await settled(['1 review merge']);
+    conflicts = ['a.ts'];
+    await boards.merge({ project, ticket: 1 });
+    const again = await at('backend', 1);
+    await until(() => again.pushed.length);
+    expect(again.pushed[0]).toContain('conflict marks');
+    expect(copies.remove).not.toHaveBeenCalled();
+    conflicts = [];
+    again.hand(BUILT);
+    await settled(['1 review merge']);
+    await boards.merge({ project, ticket: 1 });
+    expect(copies.merge).toHaveBeenLastCalledWith(
+      project,
+      1,
+      'feat: quick fix'
+    );
+  });
+
+  it('works in your folder when there is nothing to copy from', async () => {
+    copies.canCopy.mockResolvedValue(false);
+    flow = { ...flow, places: [{ agent: 'backend', step: 'doing' }] };
+    await boards.create({ project, text: 'Quick fix' });
+    const backend = await at('backend');
+    expect(backend.options.cwd).toBe(project);
+    backend.hand(BUILT);
+    await settled(['1 done done']);
+    expect((await say())[0]).toContain('change your files directly');
+    expect(copies.open).not.toHaveBeenCalled();
+  });
+
+  it('is still there after the app was closed', async () => {
+    const [backend] = await startBuilding();
+    await boards.closeAll();
+    start();
+    expect(await boards.list()).toEqual([{ project, working: 0, yours: 0 }]);
+    const board = await boards.read(project);
+    expect(board.paused).toBe(true);
+    expect(await look()).toEqual(['1 doing waiting', '2 doing waiting']);
+    expect(board.said.at(-1)?.text).toContain('Resume to go on');
+    expect(boards.isTicketChat(backend.options.sessionId ?? '')).toBe(true);
+    await boards.pause({ project, paused: false });
+    expect((await at('backend')).options.resume).toBe(
+      backend.options.sessionId
+    );
+  });
+
+  it('keeps what an agent did not read when the app closes', async () => {
+    const [backend, frontend] = await startBuilding();
+    await until(() => backend.pushed.length && frontend.pushed.length);
+    backend.read();
+    await boards.message({ project, ticket: 1, text: 'In blue' });
+    await until(() => backend.pushed.length === 2);
+    await boards.closeAll();
+    start();
+    await boards.pause({ project, paused: false });
+    const again = await at('backend');
+    await until(() => again.pushed.length);
+    expect(again.pushed[0]).toMatch(/^The user says: In blue\n\nYou were cut/);
+    again.hand({ done: false, message: 'Which blue?' });
+    await settled(['1 doing stuck', '2 doing working']);
+    await boards.message({ project, ticket: 1, text: 'Light blue' });
+    const last = await at('backend', 1);
+    await until(() => last.pushed.length);
+    expect(last.pushed[0]).toMatch(/^The user says: Light blue\n\nTake care/);
+  });
+
+  it('gives words that came too late to the next one', async () => {
+    flow = {
+      ...flow,
+      places: [
+        { agent: 'backend', step: 'doing' },
+        { agent: 'reviewer', step: 'review' },
+      ],
+    };
+    await boards.create({ project, text: 'Quick fix' });
+    (await at('backend')).hand(BUILT);
+    const reviewer = await at('reviewer');
+    await until(() => reviewer.pushed.length);
+    reviewer.linger = 40;
+    reviewer.hand(GOOD);
+    await later();
+    await boards.message({ project, ticket: 1, text: 'In blue' });
+    expect(reviewer.pushed).toHaveLength(1);
+    const again = await at('backend', 1);
+    await until(() => again.pushed.length);
+    expect(again.pushed[0]).toContain('The user says: In blue');
+  });
+
+  it('keeps its hands off a request while it is merged', async () => {
+    flow = { ...flow, places: [{ agent: 'backend', step: 'doing' }] };
+    await boards.create({ project, text: 'Quick fix' });
+    (await at('backend')).hand(BUILT);
+    await settled(['1 review merge']);
+    let go = () => {};
+    const slow = <T>(value: T) =>
+      new Promise<T>((resolve) => {
+        go = () => resolve(value);
+      });
+    copies.merge.mockImplementationOnce(() => slow({ conflicts: [] }));
+    copies.remove.mockImplementationOnce(() => slow(undefined));
+    const merging = boards.merge({ project, ticket: 1 });
+    const tellIt = () =>
+      boards.message({ project, ticket: 1, text: 'Wait, in blue' });
+    await until(() => copies.merge.mock.calls.length);
+    await expect(tellIt()).rejects.toThrow('being merged');
+    const discarding = boards.discard({ project, ticket: 1 });
+    await expect(discarding).rejects.toThrow('being merged');
+    go();
+    await until(() => copies.remove.mock.calls.length);
+    await expect(tellIt()).rejects.toThrow('being merged');
+    go();
+    await merging;
+    expect(await look()).toEqual(['1 done done']);
+    await expect(tellIt()).rejects.toThrow('new request');
+    expect(fake.sessions).toHaveLength(1);
+  });
+
+  it('starts nobody on a request that is thrown away', async () => {
+    flow = { ...flow, atOnce: 1 };
+    (await startOne()).hand(SPEC);
+    (await at('project-manager')).hand(SPLIT);
+    const backend = await at('backend');
+    let fail = () => {};
+    copies.remove.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('still uses files'));
+        })
+    );
+    const discarding = boards.discard({ project, ticket: 1 });
+    await until(() => copies.remove.mock.calls.length);
+    expect(backend.isClosed).toBe(true);
+    const text = 'Never mind';
+    await expect(boards.message({ project, ticket: 2, text })).rejects.toThrow(
+      'thrown away'
+    );
+    await expect(boards.retry({ project, ticket: 1 })).rejects.toThrow('away');
+    await later();
+    expect(fake.sessions).toHaveLength(3);
+    fail();
+    await expect(discarding).rejects.toThrow('still uses');
+    await later();
+    expect(await look()).toEqual(['1 doing stuck', '2 doing stuck']);
+    expect(fake.sessions).toHaveLength(3);
+    await boards.discard({ project, ticket: 1 });
+    expect(await look()).toEqual([]);
+  });
+
+  it('only merges when every ticket of a request passed', async () => {
+    const [backend, frontend] = await startBuilding();
+    backend.hand(BUILT);
+    frontend.hand(BUILT);
+    (await at('reviewer')).hand(GOOD);
+    (await at('reviewer', 1)).hand(GOOD);
+    await settled(['1 review merge', '2 review ready']);
+    copies.remove.mockRejectedValueOnce(new Error('still uses files'));
+    const discarding = boards.discard({ project, ticket: 2 });
+    await expect(discarding).rejects.toThrow('still uses');
+    expect(await look()).toEqual(['1 review merge', '2 review ready']);
+    await boards.closeAll();
+    const [name = ''] = readdirSync(join(root, 'boards'));
+    const file = join(root, 'boards', name);
+    const saved = readFileSync(file, 'utf8');
+    writeFileSync(file, saved.replace('"ready"', '"waiting"'));
+    start();
+    await expect(boards.merge({ project, ticket: 1 })).rejects.toThrow(
+      'not ready'
+    );
+    await boards.closeAll();
+    writeFileSync(file, saved);
+    start();
+    await boards.message({ project, ticket: 2, text: 'In blue' });
+    await settled(['1 review ready', '2 doing working']);
+    expect(copies.merge).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing by itself when the app opens', async () => {
+    flow = { ...flow, atOnce: 1 };
+    await startOne();
+    await boards.create({ project, text: 'Two' });
+    (await at('translator')).hand(SPEC);
+    await settled(['1 todo working', '2 spec waiting']);
+    await boards.closeAll();
+    start();
+    await boards.list();
+    await later();
+    expect(fake.sessions).toHaveLength(0);
+    expect((await boards.read(project)).said.at(-1)?.text).toBe(
+      'The app was closed before 1 and 2 got done. Resume to go on.'
+    );
+  });
+
+  it('tells you when nobody is left to build', async () => {
+    const translator = await startOne();
+    flow = { ...flow, places: [] };
+    await boards.refresh(project);
+    translator.hand(SPEC);
+    await settled(['1 doing stuck']);
+    await expect(boards.create({ project, text: 'x' })).rejects.toThrow(
+      'In progress'
+    );
+    expect(copies.reserve).toHaveBeenCalledTimes(1);
+  });
+
+  it('only opens folders you trust', async () => {
+    await expect(boards.read(root)).rejects.toThrow('not trusted');
+  });
+});

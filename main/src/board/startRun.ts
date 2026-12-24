@@ -1,0 +1,215 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  createSdkMcpServer,
+  type HookCallback,
+  type Options,
+  tool,
+} from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+
+import { readAgent } from '../agents/readAgent';
+import type { createAsks } from '../chats/createAsks';
+import { readMessage } from '../chats/readMessage';
+import type { createClaude } from '../claude/createClaude';
+
+import { checkAction } from './checkAction';
+import { type Limit, readLimit } from './readLimit';
+import { RESULTS, type Result, toOutputFormat } from './results';
+
+import type { AgentSchema, WorkStepSchema } from '~shared/board';
+import type { AskSchema } from '~shared/contract';
+
+type Outcome =
+  | { kind: 'result'; result: Result }
+  | { kind: 'stopped' }
+  | { kind: 'failed'; problem: string };
+
+type Props = {
+  claude: Pick<ReturnType<typeof createClaude>, 'open'>;
+  asks: Pick<ReturnType<typeof createAsks>, 'listen'>;
+  agent: AgentSchema;
+  step: WorkStepSchema;
+  place: { folder: string; root: string; copy: string };
+  chatId: string;
+  isResumed: boolean;
+  prompt: string;
+  note: string;
+  rules: { allow: string[]; ask: string[]; deny: string[] };
+  onSend: (to: string, text: string) => string;
+  onRead: (said: string[]) => void;
+  onAct: (act: string) => void;
+  onAsk: (ask: AskSchema) => void;
+  onAnswered: (askId: string) => void;
+  onLimit: (limit: Limit) => void;
+};
+
+const SEND = 'mcp__office__send_message';
+const PATIENCE = 4000;
+
+const describeAgent = ({ source, description }: AgentSchema) => {
+  const agent = readAgent(source);
+  const { job, reads, tools, denied, skills, servers } = agent;
+  const files = reads.map((path) => `- ${path}`).join('\n');
+  return {
+    description,
+    prompt: [job, files && `Read first:\n${files}`]
+      .filter(Boolean)
+      .join('\n\n'),
+    ...(tools && { tools: [...tools, 'AskUserQuestion', SEND] }),
+    ...(denied.length && { disallowedTools: denied }),
+    ...(skills.length && { skills }),
+    ...(servers.length && { mcpServers: servers }),
+  };
+};
+
+export const startRun = (props: Props) => {
+  const { agent, step, place, chatId, isResumed, prompt, rules } = props;
+  const { folder, root, copy } = place;
+  const unread = new Map<string, string[]>();
+  const early: string[] = [];
+  let isStarted = false;
+  let isOver = false;
+  let isStopped = false;
+  let patience: NodeJS.Timeout | undefined;
+
+  const guard: HookCallback = async (input) => {
+    if (input.hook_event_name !== 'PreToolUse') return {};
+    const reason = checkAction(
+      input.tool_name,
+      (input.tool_input ?? {}) as Record<string, unknown>,
+      { cwd: input.cwd, root, copy }
+    );
+    if (!reason) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: reason,
+      },
+    };
+  };
+
+  const office = createSdkMcpServer({
+    name: 'office',
+    alwaysLoad: true,
+    tools: [
+      tool(
+        'send_message',
+        'Say something short to another agent on the team, or to `user`.',
+        { to: z.string(), text: z.string().min(1).max(2000) },
+        async ({ to, text }) => ({
+          content: [{ type: 'text', text: props.onSend(to, text) }],
+        })
+      ),
+    ],
+  });
+
+  const { maxTurns } = readAgent(agent.source);
+  const options: Options = {
+    cwd: folder,
+    agent: agent.name,
+    agents: { [agent.name]: describeAgent(agent) },
+    ...(agent.model !== 'inherit' && { model: agent.model }),
+    ...(agent.effort && { effort: agent.effort }),
+    // Inside the agent, it would only count for helpers.
+    ...(maxTurns && { maxTurns }),
+    ...(isResumed ? { resume: chatId } : { sessionId: chatId }),
+    permissionMode: 'auto',
+    settings: { permissions: { ...rules, allow: [...rules.allow, SEND] } },
+    mcpServers: { office },
+    outputFormat: toOutputFormat(step),
+    hooks: { PreToolUse: [{ hooks: [guard] }] },
+    // Tells when Claude got to a message that was sent while it worked.
+    extraArgs: { 'replay-user-messages': null },
+    canUseTool: props.asks.listen({
+      project: folder,
+      mayEdit: () => true,
+      onAsk: props.onAsk,
+      onAnswered: props.onAnswered,
+      onPlanAccepted: () => undefined,
+      onRefused: () => {
+        isStopped = true;
+      },
+    }),
+  };
+  const link = props.claude.open(options);
+
+  const push = (text: string, said: string[]) => {
+    const id = randomUUID();
+    unread.set(id, said);
+    link.push({ id, text, images: [], missed: '' });
+  };
+
+  const follow = async (): Promise<Outcome> => {
+    await link.checkPlan();
+    if (isStopped) return { kind: 'stopped' };
+    push([prompt, ...early].join('\n\n'), [props.note, ...early]);
+    isStarted = true;
+    for await (const message of link.query) {
+      if (message.type === 'user' && message.uuid) {
+        const said = unread.get(message.uuid);
+        if (said) props.onRead(said);
+        unread.delete(message.uuid);
+      }
+      if (message.type === 'rate_limit_event') {
+        const limit = readLimit(message.rate_limit_info);
+        if (limit) props.onLimit(limit);
+      }
+      if (message.type === 'assistant') {
+        for (const item of readMessage(message, folder, () => undefined)) {
+          if (item.kind !== 'step') continue;
+          props.onAct(`${item.label} ${item.detail}`.trim());
+        }
+      }
+      if (message.type !== 'result') continue;
+      if (isStopped) return { kind: 'stopped' };
+      if (message.subtype !== 'success') {
+        const problem = message.errors.join('\n') || 'Claude had a problem.';
+        return { kind: 'failed', problem };
+      }
+      // It goes on by itself with what it did not read yet.
+      if (unread.size && !message.is_error) continue;
+      const { data } = RESULTS[step].safeParse(message.structured_output);
+      // Closing takes a moment, and what is said by then is for the next one.
+      isOver = true;
+      if (data)
+        return { kind: 'result', result: { step, value: data } as Result };
+      const problem = message.result.trim() || 'It handed over nothing.';
+      return { kind: 'failed', problem };
+    }
+    if (isStopped) return { kind: 'stopped' };
+    return { kind: 'failed', problem: 'Claude closed before it was done.' };
+  };
+
+  const finish = async (): Promise<Outcome> => {
+    try {
+      return await follow();
+    } catch (error) {
+      if (isStopped) return { kind: 'stopped' };
+      const text = error instanceof Error ? error.message : String(error);
+      const problem = [text, link.lastWords()].filter(Boolean).join('\n');
+      return { kind: 'failed', problem };
+    } finally {
+      isOver = true;
+      clearTimeout(patience);
+      link.close();
+    }
+  };
+
+  return {
+    finished: finish(),
+    say: (text: string) => {
+      if (isOver || isStopped) return false;
+      if (isStarted) push(text, [text]);
+      else early.push(text);
+      return true;
+    },
+    stop: () => {
+      if (isOver || isStopped) return;
+      isStopped = true;
+      patience = setTimeout(link.close, PATIENCE);
+      link.query.interrupt().catch(() => undefined);
+    },
+  };
+};
