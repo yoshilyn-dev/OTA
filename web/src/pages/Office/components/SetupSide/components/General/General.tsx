@@ -8,11 +8,20 @@ import { nameAgent } from '~shared/nameAgent';
 type Props = {
   setup: SetupSchema;
   unsaved: string[];
+  dark: boolean;
   onChange: (changes: Partial<FlowSchema>) => void;
   onSelect: (agent: string) => void;
+  onDark: (dark: boolean) => void;
 };
 
-export const General = ({ setup, unsaved, onChange, onSelect }: Props) => {
+export const General = ({
+  setup,
+  unsaved,
+  dark,
+  onChange,
+  onSelect,
+  onDark,
+}: Props) => {
   const { flow, agents, ignored, copies } = setup;
   const files = [...new Set([...ignored, ...flow.bring])];
 
@@ -78,6 +87,17 @@ export const General = ({ setup, unsaved, onChange, onSelect }: Props) => {
           </small>
         </>
       )}
+      <label className='field across'>
+        <span>Dark mode</span>
+        <input
+          type='checkbox'
+          role='switch'
+          className='switch'
+          checked={dark}
+          aria-checked={dark}
+          onChange={({ target }) => onDark(target.checked)}
+        />
+      </label>
       {agents.length > 0 && (
         <div className='field'>
           <h3>Your agents are these files</h3>

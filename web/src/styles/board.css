@@ -263,6 +263,10 @@
 .filters input::-webkit-search-cancel-button {
   filter: grayscale(1) invert(1);
 }
+/* It is light by itself there. */
+:root[data-theme="dark"] .filters input::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
 .filters .picker {
   width: 190px;
 }

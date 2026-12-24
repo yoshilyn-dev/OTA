@@ -22,6 +22,7 @@ import { createClaude } from './claude/createClaude';
 import { readTrusted } from './claude/readTrusted';
 import { createCopies } from './copies/createCopies';
 import { createProcesses } from './createProcesses';
+import { createTheme } from './createTheme';
 import { createTray } from './createTray';
 import { handleRequests } from './handleRequests';
 import { createProjects } from './projects/createProjects';
@@ -97,14 +98,14 @@ const allowZoomOnly = (window: BrowserWindow) => {
 
 const ICON = join(app.getAppPath(), 'resources/icon.ico');
 
-const openWindow = () => {
+const openWindow = (backgroundColor: string) => {
   const window = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 860,
     minHeight: 600,
     show: false,
-    backgroundColor: '#ffffff',
+    backgroundColor,
     icon: ICON,
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
@@ -125,12 +126,14 @@ const openWindow = () => {
   return window;
 };
 
-const start = () => {
+const start = async () => {
   app.setAppUserModelId('office');
   servePage();
   allowMicrophoneOnly();
 
-  const window = openWindow();
+  const theme = await createTheme(join(app.getPath('userData'), 'theme.json'));
+  const window = openWindow(theme.findBackground());
+  theme.follow(window);
   allowZoomOnly(window);
   const processes = createProcesses();
   const claude = createClaude(processes.add);

@@ -16,10 +16,18 @@ import type { AgentSchema } from '~shared/board';
 type Props = {
   project: string;
   selected: string | null;
+  dark: boolean;
   onSelect: (agent: string | null) => void;
+  onDark: (dark: boolean) => void;
 };
 
-export const SetupSide = ({ project, selected, onSelect }: Props) => {
+export const SetupSide = ({
+  project,
+  selected,
+  dark,
+  onSelect,
+  onDark,
+}: Props) => {
   const { data: setup } = useSetupQuery(project);
   const saveFlow = useSaveFlow(project);
   const saveAgent = useSaveAgent();
@@ -88,8 +96,10 @@ export const SetupSide = ({ project, selected, onSelect }: Props) => {
         <General
           setup={setup}
           unsaved={agents.filter(drafts.read).map(({ name }) => name)}
+          dark={dark}
           onChange={(changes) => saveFlow.mutate({ ...flow, ...changes })}
           onSelect={onSelect}
+          onDark={onDark}
         />
       )}
     </section>

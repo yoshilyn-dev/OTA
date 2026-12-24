@@ -24,6 +24,7 @@ import { useBoardsQuery } from '~/hooks/queries/boardQueries';
 import { useOpenChatsQuery } from '~/hooks/queries/chatQueries';
 import { useProjectsQuery } from '~/hooks/queries/projectQueries';
 import { useBoardEvents } from '~/hooks/useBoardEvents';
+import { useDarkMode } from '~/hooks/useDarkMode';
 import { useOfficeEvents } from '~/hooks/useOfficeEvents';
 import { useStored } from '~/hooks/useStored';
 import type { Selected } from '~/utils/filterSaid';
@@ -57,6 +58,7 @@ const COMMS: View = { kind: 'comms' };
 export const Office = () => {
   useOfficeEvents();
   useBoardEvents();
+  const [dark, setDark] = useDarkMode();
   // Asked for early, because the first message has to say which model it wants.
   useModelsQuery();
   const account = useAccountQuery();
@@ -284,7 +286,9 @@ export const Office = () => {
             key={project}
             project={project}
             selected={agent}
+            dark={dark}
             onSelect={setAgent}
+            onDark={setDark}
           />
         )}
         {!onStage && side?.kind === 'project' && (

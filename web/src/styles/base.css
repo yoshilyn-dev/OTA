@@ -1,5 +1,13 @@
-:root {
+/* What is black in the light theme stays black in the dark one. */
+:root,
+.board,
+.sign-in,
+.menu,
+.you,
+.source,
+.change .new {
   --ink: #0e0e0e;
+  --ink-hover: #3a3a38;
   --board: #0b0b0b;
   --paper: #fff;
   --body: #2b2b2a;
@@ -9,6 +17,10 @@
   --edge: #c9c9c4;
   --on: #f2f2ef;
   --on-quiet: #a8a8a3;
+}
+:root {
+  --menu: #2b2b2b;
+  --menu-active: #3a3a3a;
   --sans: "Geist Variable", system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, Consolas, monospace;
   --pixel: "Jersey 10", var(--sans);
@@ -35,6 +47,21 @@
     0 calc(100% - 8px)
   );
 }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #f2f2ef;
+  --ink-hover: #cfcfca;
+  /* The main process opens the window in this color too. */
+  --paper: #222221;
+  --body: #d6d6d1;
+  --quiet: #a8a8a3;
+  --soft: #2e2e2d;
+  --soft-hover: #3a3a39;
+  --edge: #5c5c5a;
+  --on: #0e0e0e;
+  --menu: #3a3a39;
+  --menu-active: #4a4a49;
+}
 
 * {
   box-sizing: border-box;
@@ -51,6 +78,10 @@ body {
   font: 400 15px / 1.45 var(--sans);
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
+}
+/* Until the page knows its theme, the window's own color shows. */
+:root:not([data-theme]) body {
+  background: none;
 }
 button,
 input,
@@ -128,7 +159,7 @@ canvas,
   white-space: nowrap;
 }
 .button:hover {
-  background: #3a3a38;
+  background: var(--ink-hover);
 }
 .button.line {
   background: none;

@@ -556,7 +556,7 @@ label.option:hover {
   visibility: hidden;
 }
 .commands [aria-selected="true"] {
-  background: #3a3a3a;
+  background: var(--menu-active);
 }
 .commands i {
   color: var(--on-quiet);
