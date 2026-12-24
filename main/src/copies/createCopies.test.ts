@@ -142,10 +142,10 @@ describe.concurrent('createCopies', { timeout: 60_000 }, () => {
     expect(read(shop, 'web/node_modules/dep/index.js')).toBe('keep me');
   });
 
-  it('gives two requests at the same moment their own number', async () => {
+  it('gives requests at the same moment their numbers in order', async () => {
     const { shop } = await start();
-    const both = [copies.reserve(shop, 1), copies.reserve(shop, 1)];
-    expect(await Promise.all(both)).toEqual([1, 2]);
+    const all = [1, 2, 3, 4, 5, 6].map(() => copies.reserve(shop, 1));
+    expect(await Promise.all(all)).toEqual([1, 2, 3, 4, 5, 6]);
     const [one, two] = await Promise.all([
       copies.open(shop, 1, []),
       copies.open(shop, 1, []),
@@ -346,12 +346,194 @@ describe.concurrent('createCopies', { timeout: 60_000 }, () => {
     write(join(folder, 'web/a.ts'), 'agent\n');
     write(join(shop, 'web/a.ts'), 'mine\n');
     await expect(copies.merge(shop, 1, 'feat: a')).rejects.toThrow(
-      'You changed web/a.ts yourself'
+      'replace your own web/a.ts'
     );
     expect(read(shop, 'web/a.ts')).toBe('mine');
     await runGit(shop, 'checkout', '--quiet', '.');
     expect(await copies.merge(shop, 1, 'feat: a')).toEqual({ conflicts: [] });
     expect(read(shop, 'web/a.ts')).toBe('agent');
+  });
+
+  it('does not write over a file of yours that git ignores', async () => {
+    const { shop } = await start();
+    write(join(shop, '.gitignore'), 'node_modules/\n.env*\ndocs/\n');
+    await runGit(shop, 'commit', '--quiet', '-am', 'chore: ignore docs');
+    const { folder } = await copies.open(shop, 1, []);
+    write(join(shop, '.env.example'), 'mine');
+    write(join(shop, 'docs/index.md'), 'mine too');
+    write(join(folder, '.gitignore'), 'node_modules/\n.env\n');
+    write(join(folder, '.env.example'), 'KEY=');
+    write(join(folder, 'docs/index.md'), 'docs');
+    await expect(copies.merge(shop, 1, 'feat: a')).rejects.toThrow(
+      'replace your own .env.example, docs/index.md'
+    );
+    expect(read(shop, '.env.example')).toBe('mine');
+    expect(read(shop, 'docs/index.md')).toBe('mine too');
+    expect(read(shop, '.gitignore')).toContain('docs/');
+    rmSync(join(shop, '.env.example'));
+    rmSync(join(shop, 'docs'), { recursive: true });
+    expect(await copies.merge(shop, 1, 'feat: a')).toEqual({ conflicts: [] });
+    expect(read(shop, '.env.example')).toBe('KEY=');
+    expect(read(shop, 'docs/index.md')).toBe('docs');
+  });
+
+  it('keeps a file you chose and committed before the work started', async () => {
+    const { shop } = await start();
+    await runGit(shop, 'add', '--force', 'web/.env');
+    await runGit(shop, 'commit', '--quiet', '-m', 'chore: keep it');
+    write(join(shop, 'web/.env'), 'KEY=not committed');
+    const { folder } = await copies.open(shop, 1, ['web/.env']);
+    write(join(folder, 'web/b.ts'), 'new');
+    const changes = await copies.listChanges(shop, 1);
+    expect(changes.map(({ path }) => path)).toEqual(['web/b.ts']);
+    await copies.merge(shop, 1, 'feat: b');
+    const files = await runGit(shop, 'show', '--name-only', '--format=');
+    expect(files).toBe('web/b.ts');
+    expect(read(shop, 'web/.env')).toBe('KEY=not committed');
+  });
+
+  it.each([
+    ['still ignored', 'node_modules/\n.env\n'],
+    ['no longer ignored', 'node_modules/\n'],
+  ])('keeps a file you chose and committed later, %s', async (_, rules) => {
+    const { shop } = await start();
+    const { folder } = await copies.open(shop, 1, ['web/.env']);
+    write(join(folder, '.gitignore'), rules);
+    write(join(folder, 'web/a.ts'), 'agent\n');
+    write(join(shop, 'web/a.ts'), 'yours\n');
+    write(join(shop, 'web/.env'), 'KEY=2');
+    await runGit(shop, 'add', '--force', 'web/.env', 'web/a.ts');
+    await runGit(shop, 'commit', '--quiet', '-m', 'chore: keep it');
+    const paths = async () =>
+      (await copies.listChanges(shop, 1)).map(({ path }) => path);
+    expect(await paths()).toEqual(['.gitignore', 'web/a.ts']);
+    const clash = { conflicts: ['web/a.ts'] };
+    expect(await copies.merge(shop, 1, 'feat: a')).toEqual(clash);
+    expect(await paths()).toEqual(['.gitignore', 'web/a.ts']);
+    write(join(shop, 'web/.env'), 'KEY=3');
+    await runGit(shop, 'commit', '--quiet', '-am', 'chore: change it');
+    write(join(folder, 'web/a.ts'), 'both\n');
+    expect(await copies.merge(shop, 1, 'feat: a')).toEqual({ conflicts: [] });
+    const files = await runGit(shop, 'show', '--name-only', '--format=');
+    expect(files.split('\n')).toEqual(['.gitignore', 'web/a.ts']);
+    expect(read(shop, 'web/.env')).toBe('KEY=3');
+  });
+
+  it('shows a file you chose once an agent changed and shared it', async () => {
+    const { shop } = await start();
+    const { folder } = await copies.open(shop, 1, ['web/.env']);
+    write(join(folder, 'web/.env'), 'KEY=agent');
+    write(join(folder, 'web/b.ts'), 'new');
+    const paths = async () =>
+      (await copies.listChanges(shop, 1)).map(({ path }) => path);
+    expect(await paths()).toEqual(['web/b.ts']);
+    write(join(folder, '.gitignore'), 'node_modules/\n.env\n!.env.example\n');
+    await runGit(folder, 'add', '--force', 'web/.env');
+    expect(await paths()).toEqual(['.gitignore', 'web/b.ts']);
+    write(join(folder, '.gitignore'), 'node_modules/\n');
+    expect(await paths()).toEqual(['.gitignore', 'web/.env', 'web/b.ts']);
+    await expect(copies.merge(shop, 1, 'feat: b')).rejects.toThrow(
+      'replace your own web/.env'
+    );
+    expect(read(shop, 'web/.env')).toBe('KEY=1');
+  });
+
+  it('leaves out an edited file you chose when your rule is new', async () => {
+    const { shop } = await start();
+    write(join(shop, '.gitignore'), 'node_modules/\n');
+    await runGit(shop, 'commit', '--quiet', '-am', 'chore: ignore less');
+    write(join(shop, '.gitignore'), 'node_modules/\n.env\n');
+    for (const place of ['web', 'api']) {
+      const request = await copies.reserve(shop, 1);
+      const { folder } = await copies.open(shop, request, ['web/.env']);
+      write(join(folder, 'web/.env'), 'KEY=agent');
+      write(join(folder, 'other/.env'), 'KEY=agent');
+      write(join(folder, place, '.gitignore'), 'dist/\n');
+      const changes = await copies.listChanges(shop, request);
+      const file = `${place}/.gitignore`;
+      expect(changes.map(({ path }) => path)).toEqual([file]);
+      const done = await copies.merge(shop, request, 'feat: a');
+      expect(done).toEqual({ conflicts: [] });
+      const files = await runGit(shop, 'show', '--name-only', '--format=');
+      expect(files).toBe(file);
+      expect(read(folder, 'web/.env')).toBe('KEY=agent');
+    }
+    expect(read(shop, 'web/.env')).toBe('KEY=1');
+  });
+
+  it.each([
+    ['new', 'node_modules/\n'],
+    ['old', 'node_modules/\n.env\n'],
+  ])('names a clash in a file you chose, with a %s rule', async (_, rules) => {
+    const { shop } = await start();
+    write(join(shop, '.gitignore'), rules);
+    await runGit(shop, 'commit', '--quiet', '--allow-empty', '-am', 'chore: a');
+    write(join(shop, '.gitignore'), 'node_modules/\n.env\n*.log\n');
+    const { folder } = await copies.open(shop, 1, ['web/.env']);
+    write(join(folder, 'web/.env'), 'KEY=agent');
+    write(join(shop, 'web/.env'), 'KEY=2');
+    await runGit(shop, 'add', '--force', 'web/.env', '.gitignore');
+    await runGit(shop, 'commit', '--quiet', '-m', 'chore: share it');
+    const clash = { conflicts: ['web/.env'] };
+    expect(await copies.merge(shop, 1, 'feat: a')).toEqual(clash);
+    expect(await copies.merge(shop, 1, 'feat: a')).toEqual(clash);
+    write(join(folder, 'web/.env'), 'KEY=both');
+    expect(await copies.merge(shop, 1, 'feat: a')).toEqual({ conflicts: [] });
+    expect(read(shop, 'web/.env')).toBe('KEY=both');
+  });
+
+  it('does not hold up other work with a slow hook', async () => {
+    const { shop } = await start();
+    const { folder } = await copies.open(shop, 1, []);
+    const other = await copies.open(shop, 2, []);
+    write(join(folder, 'web/b.ts'), 'new');
+    write(join(other.folder, 'web/c.ts'), 'new');
+    const go = join(shop, '.git/go');
+    write(
+      join(shop, '.git/hooks/pre-commit'),
+      '#!/bin/sh\nuntil [ -f "$(git rev-parse --git-common-dir)/go" ]; do sleep 0.1; done\n'
+    );
+    const merges = [
+      copies.merge(shop, 1, 'feat: b'),
+      copies.merge(shop, 2, 'feat: c'),
+    ];
+    expect(await copies.reserve(shop, 1)).toBe(3);
+    expect(await copies.listChanges(shop, 2)).toHaveLength(1);
+    await copies.remove(shop, 3);
+    write(go, '');
+    const done = { conflicts: [] };
+    expect(await Promise.all(merges)).toEqual([done, done]);
+    expect(await runGit(shop, 'log', '--format=%s')).toBe(
+      'feat: c\nfeat: b\nchore: start'
+    );
+  });
+
+  it('gives projects with the same git history their own numbers', async () => {
+    const { root, shop } = await start();
+    const twin = join(root, 'twin');
+    await runGit(shop, 'worktree', 'add', '--quiet', '-b', 'twin', twin);
+    const all = [shop, twin, shop, twin].map((each) => copies.reserve(each, 1));
+    expect(await Promise.all(all)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('merges everything while somebody looks at the changes', async () => {
+    const { shop } = await start();
+    const { folder } = await copies.open(shop, 1, []);
+    const names = Array.from({ length: 30 }, (_, i) => `new/${i + 10}.ts`);
+    for (const name of names) write(join(folder, name), 'new');
+    const looks = [1, 2, 3].map(() => copies.listChanges(shop, 1));
+    const merged = copies.merge(shop, 1, 'feat: b');
+    const after = copies.listChanges(shop, 1);
+    for (const changes of await Promise.all(looks)) {
+      expect(changes).toHaveLength(names.length);
+    }
+    expect(await merged).toEqual({ conflicts: [] });
+    expect(await after).toEqual([]);
+    const gone = copies.remove(shop, 1);
+    expect(await copies.listChanges(shop, 1)).toEqual([]);
+    await gone;
+    const files = await runGit(shop, 'show', '--name-only', '--format=');
+    expect(files.split('\n')).toEqual(names);
   });
 
   it('needs a commit to copy from', async () => {

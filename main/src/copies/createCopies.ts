@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
   cp,
@@ -46,15 +46,21 @@ const isWhole = async (copy: string) => {
 };
 
 const OWN = 'office.json';
+const BROUGHT = 'office-brought.json';
 const CLASHES = 'office-clashes.json';
 const findList = async (copy: string, name: string) =>
   resolve(copy, await runGit(copy, 'rev-parse', '--git-dir'), name);
-const readList = async (copy: string, name: string): Promise<string[]> =>
+const readList = async <T = string>(copy: string, name: string): Promise<T[]> =>
   JSON.parse(
     await readFile(await findList(copy, name), 'utf8').catch(() => '[]')
   );
-const writeList = async (copy: string, name: string, paths: string[]) =>
-  writeFile(await findList(copy, name), JSON.stringify(paths));
+const writeList = async (copy: string, name: string, list: unknown[]) =>
+  writeFile(await findList(copy, name), JSON.stringify(list));
+
+const toHash = async (file: string) =>
+  createHash('sha256')
+    .update(await readFile(file))
+    .digest('hex');
 
 const listPaths = async (folder: string, ...args: string[]) =>
   (await runGit(folder, ...args)).split('\0').filter(Boolean);
@@ -79,11 +85,31 @@ const findIgnored = async (folder: string, paths: string[]) => {
   return list.split('\0').filter(Boolean);
 };
 
+type Brought = { path: string; was: string; isIgnored: boolean };
+
+const readOwn = async (copy: string) => {
+  const brought = await readList<Brought>(copy, BROUGHT);
+  const isEdited = async ({ path, was }: Brought) =>
+    (await toHash(join(copy, path)).catch(() => was)) !== was;
+  const answers = await Promise.all(brought.map(isEdited));
+  const changed = brought.filter((_, i) => answers[i]);
+  const edited = new Set(changed.map(({ path }) => path));
+  // An agent shared these: git ignored them in its copy, and no longer does.
+  const unsure = changed.filter(({ isIgnored }) => isIgnored);
+  const paths = unsure.map(({ path }) => path);
+  const ignored = new Set(await findIgnored(copy, paths));
+  const theirs = new Set(paths.filter((path) => !ignored.has(path)));
+  const own = (await readList(copy, OWN)).filter((path) => !theirs.has(path));
+  return { own, edited };
+};
+
 const takeWork = async (root: string, copy: string, ...options: string[]) => {
-  const own = await readList(copy, OWN);
-  await feedPaths(copy, own, [...FORGET, '--ignore-unmatch']);
+  const { own, edited } = await readOwn(copy);
   const head = await runGit(root, 'rev-parse', 'HEAD');
-  const start = await runGit(copy, 'merge-base', 'HEAD', head);
+  const merging = ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'];
+  const last = await runGit(copy, ...merging).catch(() => 'HEAD');
+  const start = await runGit(copy, 'merge-base', last, head);
+  await feedPaths(copy, own, ['reset', '--quiet', start]);
   const diff = ['diff', '--name-only', '-z', '--no-renames'];
   const [fresh, added, notYours, rules] = await Promise.all([
     listPaths(
@@ -96,12 +122,13 @@ const takeWork = async (root: string, copy: string, ...options: string[]) => {
     listPaths(copy, ...diff, start, '--', ':(glob)**/.gitignore'),
   ]);
   // An agent that changes what is ignored wants those files to be in there.
-  const isTheirs = [...rules, ...fresh].some((path) =>
-    /(^|\/)\.gitignore$/.test(path)
-  );
-  const ignored = new Set(
-    isTheirs ? [] : await findIgnored(root, [...fresh, ...added])
-  );
+  const places = [...rules, ...fresh]
+    .filter((path) => /(^|\/)\.gitignore$/.test(path))
+    .map((path) => path.slice(0, -'.gitignore'.length));
+  const isTheirs = (path: string) =>
+    places.some((place) => path.startsWith(place));
+  const unsure = [...fresh, ...added].filter((path) => !isTheirs(path));
+  const ignored = new Set(await findIgnored(root, unsure));
   const out = notYours.filter((path) => added.includes(path));
   await feedPaths(
     copy,
@@ -113,7 +140,7 @@ const takeWork = async (root: string, copy: string, ...options: string[]) => {
     fresh.filter((path) => !ignored.has(path)),
     ['add', ...options]
   );
-  return start;
+  return { start, own, edited };
 };
 
 const hideCopies = async (root: string) => {
@@ -153,13 +180,32 @@ export const createCopies = () => {
     return Math.max(0, ...names.split('\n').map((name) => Number(name) || 0));
   };
 
-  let last: Promise<unknown> = Promise.resolve();
-  /** Two agents can start at the same moment, and need the same copy. */
-  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const next = last.then(work);
-    last = next.catch(() => undefined);
+  const lines = new Map<string, Promise<unknown>>();
+  const wait = <T>(line: string, work: () => Promise<T>) => {
+    const next = (lines.get(line) ?? Promise.resolve()).then(work);
+    lines.set(
+      line,
+      next.catch(() => undefined)
+    );
     return next;
   };
+  let asked: Promise<unknown> = Promise.resolve();
+  const inTurn =
+    <P extends [string, number, ...unknown[]], T>(
+      work: (...props: P) => Promise<T>,
+      toLines: (request: number) => unknown[]
+    ) =>
+    (...props: P) => {
+      const find = ['--path-format=absolute', '--git-common-dir'];
+      const git = asked.then(() => runGit(props[0], 'rev-parse', ...find));
+      asked = git.catch(() => undefined);
+      return git.then((key) =>
+        toLines(props[1]).reduceRight<() => Promise<T>>(
+          (next, line) => () => wait(`${key} ${line}`, next),
+          () => work(...props)
+        )()
+      );
+    };
 
   const reserve = async (project: string, atLeast: number) => {
     const request = Math.max(atLeast, (await findLast(project)) + 1);
@@ -206,6 +252,7 @@ export const createCopies = () => {
     const from = hasWork ? [copy, branch] : ['-B', branch, copy];
     await runGit(root, 'worktree', 'add', '--quiet', '--force', ...from);
     const own: string[] = [];
+    const brought: Brought[] = [];
     // Installing everything again would take minutes for each request.
     for (const path of await listIgnored(root)) {
       const there = join(copy, path);
@@ -215,11 +262,16 @@ export const createCopies = () => {
     }
     for (const path of bring) {
       const [from, to] = [join(project, path), join(folder, path)];
-      if (!existsSync(from)) continue;
-      await cp(from, to, { errorOnExist: false });
-      own.push(relative(copy, to).replaceAll('\\', '/'));
+      // What git knows is in the copy already.
+      if (!existsSync(from) || existsSync(to)) continue;
+      await cp(from, to);
+      const name = relative(copy, to).replaceAll('\\', '/');
+      own.push(name);
+      const isIgnored = (await findIgnored(copy, [name])).length > 0;
+      brought.push({ path: name, was: await toHash(to), isIgnored });
     }
     await mkdir(folder, { recursive: true });
+    await writeList(copy, BROUGHT, brought);
     await writeList(copy, OWN, own);
     return { root, copy, folder };
   };
@@ -227,7 +279,7 @@ export const createCopies = () => {
   const listChanges = async (project: string, request: number) => {
     const { root, copy } = await find(project, request);
     if (!(await isWhole(copy))) return [];
-    const start = await takeWork(root, copy, '--intent-to-add');
+    const { start } = await takeWork(root, copy, '--intent-to-add');
     const diff = await runGit(
       copy,
       ...['-c', 'core.quotePath=false', 'diff', start],
@@ -262,7 +314,16 @@ export const createCopies = () => {
     if (unsolved.length) return { conflicts: unsolved };
 
     await runGit(copy, 'add', '--update');
-    await takeWork(root, copy);
+    const { own, edited } = await takeWork(root, copy);
+    const head = await runGit(root, 'rev-parse', 'HEAD');
+    const tree = ['ls-tree', '-rz', '--name-only', head];
+    const inGit = new Set(await listPaths(root, ...tree));
+    // You share these by now, so what an agent changed in them is work too.
+    const known = [...new Set([...own, ...edited])].filter((p) => inGit.has(p));
+    const same = known.filter((path) => !edited.has(path));
+    const changed = known.filter((path) => edited.has(path));
+    await feedPaths(copy, same, ['checkout', '--quiet', head]);
+    await feedPaths(copy, changed, ['add', '--force']);
     const hasChanges = async () =>
       !!(await runGit(copy, 'diff', '--cached', '--name-only'));
     const isMerging = existsSync(
@@ -272,7 +333,6 @@ export const createCopies = () => {
       // Only on the way to the one commit below, which does run your hooks.
       await runGit(copy, 'commit', ...QUICK, '-m', message);
     }
-    const head = await runGit(root, 'rev-parse', 'HEAD');
     try {
       await runGit(copy, 'merge', ...QUICK, '--no-edit', '--ff', head);
     } catch (error) {
@@ -286,14 +346,15 @@ export const createCopies = () => {
       await runGit(copy, 'commit', '--quiet', '-m', message);
     }
     try {
-      await runGit(root, 'merge', '--quiet', '--ff-only', toBranch(request));
+      const only = ['--quiet', '--ff-only', '--no-overwrite-ignore'];
+      await runGit(root, 'merge', ...only, toBranch(request));
     } catch (error) {
       const files = String(error)
         .match(/^\t.+$/gm)
         ?.map((line) => line.trim());
       if (!files) throw error;
       throw new Error(
-        `You changed ${files.join(', ')} yourself and did not commit that yet. Commit or undo it, then merge again.`
+        `Merging would replace your own ${files.join(', ')}. Commit or move what is yours, then merge again.`
       );
     }
     return { conflicts: [] };
@@ -306,13 +367,12 @@ export const createCopies = () => {
 
   return {
     canCopy,
-    reserve: (...props: Parameters<typeof reserve>) =>
-      inTurn(() => reserve(...props)),
-    open: (...props: Parameters<typeof open>) => inTurn(() => open(...props)),
-    listChanges,
-    merge,
-    remove: (...props: Parameters<typeof remove>) =>
-      inTurn(() => remove(...props)),
+    // A slow commit hook may only hold up its own request and other merges.
+    reserve: inTurn(reserve, () => ['copies']),
+    open: inTurn(open, (request) => [request, 'copies']),
+    remove: inTurn(remove, (request) => [request, 'copies']),
+    listChanges: inTurn(listChanges, (request) => [request]),
+    merge: inTurn(merge, (request) => ['merges', request]),
     listLeftOut,
   };
 };
