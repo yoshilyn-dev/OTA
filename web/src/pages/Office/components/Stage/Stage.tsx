@@ -12,7 +12,7 @@ type Props = {
   lit: (step: StepSchema) => boolean;
   renderStep: (step: StepSchema) => ReactNode;
   places: number;
-  children: ReactNode;
+  children?: ReactNode;
 };
 
 export const Stage = ({

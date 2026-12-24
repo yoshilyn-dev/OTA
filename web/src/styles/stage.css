@@ -83,7 +83,8 @@
 .perch {
   position: relative;
   display: flex;
-  height: 64px;
+  align-items: flex-end;
+  height: 42px;
 }
 
 .floor {
@@ -110,11 +111,27 @@
   padding-bottom: 47px;
 }
 
+/* Nobody stands on the board's floor, only on the one in Setup. */
+.board-page:not(.setup) .stage {
+  --floor: 0px;
+  scroll-padding-bottom: 0;
+}
+.board-page:not(.setup) .floor {
+  display: none;
+}
+/* The light has a floor painted in: 12 rows of 4px, moved out of view here. */
+.board-page:not(.setup) .light canvas {
+  translate: 0 48px;
+}
+.board-page:not(.setup) .stage-content {
+  overflow: clip;
+}
+
 .pal {
   position: relative;
   flex: none;
-  width: 72px;
-  height: 66px;
+  width: calc(var(--scale) * 32px);
+  height: calc(var(--scale) * 32px);
   pointer-events: auto;
   outline-offset: 0;
 }
@@ -138,14 +155,13 @@
   -webkit-line-clamp: 2;
 }
 .perch .pal-name {
-  bottom: 10px;
-  left: 86px;
+  bottom: 6px;
+  left: 40px;
   width: max-content;
-  max-width: 84px;
-  -webkit-line-clamp: 3;
+  max-width: 108px;
 }
 .floor .pal-name {
-  top: 80px;
+  top: calc(100% + 14px);
   left: 50%;
   width: max-content;
   max-width: 112px;
@@ -168,7 +184,7 @@
 }
 @keyframes hop {
   to {
-    translate: 0 -16px;
+    translate: 0 -10px;
   }
 }
 .envelope {
@@ -351,7 +367,7 @@
     padding: 4px 18px 10px;
   }
   .perch .pal-name {
-    max-width: 66px;
+    max-width: 90px;
     font-size: 13px;
   }
   .column h2 {

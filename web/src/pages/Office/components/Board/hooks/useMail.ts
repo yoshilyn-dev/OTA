@@ -10,6 +10,9 @@ const MOST = 4;
 const HALF = 16;
 const YOU = 150;
 
+const findPal = (box: HTMLElement, who: string) =>
+  box.querySelector(`[data-agent="${CSS.escape(who)}"]`);
+
 const fly = (box: HTMLElement, from: string, to: string) => {
   const envelope = drawEnvelope();
   envelope.className = 'envelope';
@@ -17,9 +20,7 @@ const fly = (box: HTMLElement, from: string, to: string) => {
 
   const find = (who: string) => {
     const edge = box.getBoundingClientRect();
-    const pal = box
-      .querySelector(`[data-key="agent ${CSS.escape(who)}"]`)
-      ?.getBoundingClientRect();
+    const pal = findPal(box, who)?.getBoundingClientRect();
     return pal
       ? { x: pal.left - edge.left + pal.width / 2, y: pal.top - edge.top }
       : { x: edge.width, y: edge.height - YOU };
@@ -56,6 +57,11 @@ export const useMail = (box: RefObject<HTMLElement>, said: SaidSchema[]) => {
       matchMedia('(prefers-reduced-motion: reduce)').matches
     )
       return;
-    for (const { from, to } of mail) fly(box.current, from, to ?? '');
+    for (const { from, to } of mail) {
+      if (!findPal(box.current, from) && !findPal(box.current, to ?? '')) {
+        continue;
+      }
+      fly(box.current, from, to ?? '');
+    }
   }, [box, said]);
 };

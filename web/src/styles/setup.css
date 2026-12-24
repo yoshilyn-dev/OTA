@@ -10,6 +10,7 @@
   padding-right: 24px;
 }
 .setup .pal {
+  margin: -30px -12px 0;
   cursor: grab;
   touch-action: none;
 }
@@ -27,8 +28,8 @@
 .setup .perch .pal[aria-pressed="true"]::before {
   position: absolute;
   z-index: 1;
-  top: -12px;
-  left: 27px;
+  top: 18px;
+  left: 39px;
   width: 18px;
   height: 9px;
   background: var(--on);

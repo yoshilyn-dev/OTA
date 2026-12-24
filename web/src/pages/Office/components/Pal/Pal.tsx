@@ -1,4 +1,10 @@
-import { type ComponentProps, useEffect, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type CSSProperties,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { Mascot } from '~/components/Mascot/Mascot';
 import type { MascotName, Pose } from '~/constants/mascots';
@@ -7,6 +13,9 @@ import { nameAgent } from '~shared/nameAgent';
 
 type Props = Omit<ComponentProps<'button'>, 'className' | 'type'> & {
   agent: string;
+  /** The card it stands on, if it does. */
+  ticket?: number;
+  scale?: 1 | 2 | 3;
   mascot: MascotName;
   pose: Pose;
   selected: boolean;
@@ -17,6 +26,8 @@ type Props = Omit<ComponentProps<'button'>, 'className' | 'type'> & {
 
 export const Pal = ({
   agent,
+  ticket,
+  scale = 3,
   mascot,
   pose,
   selected,
@@ -46,11 +57,17 @@ export const Pal = ({
       ref={button}
       type='button'
       className={classes.filter(Boolean).join(' ')}
-      data-key={`agent ${agent}`}
+      style={{ '--scale': scale } as CSSProperties}
+      data-key={ticket ? `agent ${agent} ${ticket}` : `agent ${agent}`}
+      data-agent={agent}
       aria-pressed={selected}
       {...events}
     >
-      <Mascot name={mascot} pose={inAir || held ? 'cheer' : pose} scale={3} />
+      <Mascot
+        name={mascot}
+        pose={inAir || held ? 'cheer' : pose}
+        scale={scale}
+      />
       <span className={nameless ? 'unseen' : 'pal-name'}>
         {nameAgent(agent)}
       </span>

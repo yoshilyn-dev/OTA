@@ -7,30 +7,22 @@ import { NoTeam } from './components/NoTeam/NoTeam';
 import { Ticket } from './components/Ticket/Ticket';
 import { useCheer } from './hooks/useCheer';
 import { useMail } from './hooks/useMail';
-import { useNow } from './hooks/useNow';
 
 import { Problem } from '~/components/Problem/Problem';
 import { useBoardQuery } from '~/hooks/queries/boardQueries';
 import { useSetupQuery } from '~/hooks/queries/setupQueries';
-import { chooseAgentPose } from '~/utils/chooseAgentPose';
 import { chooseMascot } from '~/utils/chooseMascot';
 import { describeNeed } from '~/utils/describeNeed';
 import { describeRest } from '~/utils/describeRest';
 import type { Selected } from '~/utils/filterSaid';
-import { type BoardTicket, findTicketOf } from '~/utils/findTicketOf';
-import { listCrew } from '~/utils/listCrew';
+import { findAgentOn } from '~/utils/findAgentOn';
+import type { BoardTicket } from '~/utils/findTicketOf';
 import { listTickets } from '~/utils/listTickets';
 import type { SaidSchema, StepSchema } from '~shared/board';
 
 const NO_TICKETS: BoardTicket[] = [];
 const NOTHING_SAID: SaidSchema[] = [];
-const LOOK_EVERY = 15_000;
-const DOING = {
-  ask: 'waiting for you',
-  work: 'working',
-  idle: 'free',
-  sleep: 'free',
-};
+const PAL_SCALE = 1;
 const UNBUILT: StepSchema[] = ['spec', 'todo', 'doing'];
 
 type Props = {
@@ -44,7 +36,6 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
   const box = useRef<HTMLElement>(null);
   const { data: board, ...boardQuery } = useBoardQuery(project);
   const { data: setup, ...setupQuery } = useSetupQuery(project);
-  const now = useNow(LOOK_EVERY);
   const tickets = board?.tickets ?? NO_TICKETS;
   const cheering = useCheer(tickets);
   useMail(box, board?.said ?? NOTHING_SAID);
@@ -75,10 +66,6 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
     );
   }
 
-  const working = tickets.flatMap(({ agent }) =>
-    agent && findTicketOf(agent, board) ? [agent] : []
-  );
-  const crew = [...new Set([...listCrew(flow), ...working])];
   const rest = describeRest(board);
   const selectTicket = (id: number) =>
     onSelect(
@@ -87,18 +74,19 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
         : { kind: 'ticket', id }
     );
 
-  const renderPal = (agent: string) => {
-    const pose = chooseAgentPose(agent, board, now);
-    const on = findTicketOf(agent, board);
+  const renderPal = (agent: string, ticket: number, isAsking: boolean) => {
+    const pose = isAsking ? 'ask' : 'work';
     const isSelected = selected?.kind === 'agent' && selected.name === agent;
     return (
       <Pal
         key={agent}
         agent={agent}
+        ticket={ticket}
+        scale={PAL_SCALE}
         mascot={chooseMascot(agent, flow)}
         pose={cheering ? 'cheer' : pose}
         selected={isSelected}
-        about={on ? `${DOING[pose]}, ticket ${on.id}` : DOING[pose]}
+        about={`${isAsking ? 'waiting for you' : 'working'}, ticket ${ticket}`}
         onClick={() =>
           onSelect(isSelected ? null : { kind: 'agent', name: agent })
         }
@@ -106,13 +94,14 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
     );
   };
   const renderTicket = (ticket: BoardTicket) => {
-    const { id, agent, state, after } = ticket;
-    const isHere = agent && findTicketOf(agent, board)?.id === id;
+    const { id, state, after } = ticket;
+    const agent = findAgentOn(ticket, board);
+    const need = describeNeed(ticket, board.asks);
     return (
       <Ticket
         key={id}
         ticket={ticket}
-        need={describeNeed(ticket, board.asks)}
+        need={need}
         waitsFor={
           state === 'waiting'
             ? after.filter((other) =>
@@ -125,7 +114,7 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
         selected={selected?.kind === 'ticket' && selected.id === id}
         onSelect={selectTicket}
       >
-        {isHere && renderPal(agent)}
+        {agent && renderPal(agent, id, need !== '')}
       </Ticket>
     );
   };
@@ -146,25 +135,16 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
         </p>
       )}
       <Stage
-        places={crew.length}
+        places={0}
         lit={(step) =>
           tickets.some(
-            (ticket) =>
-              ticket.step === step &&
-              ticket.agent &&
-              findTicketOf(ticket.agent, board)?.id === ticket.id
+            (ticket) => ticket.step === step && findAgentOn(ticket, board)
           )
         }
         renderStep={(step) => (
           <ul>{listTickets(tickets, step).map(renderTicket)}</ul>
         )}
-      >
-        {crew.map((agent) => (
-          <div key={agent} className='slot'>
-            {!findTicketOf(agent, board) && renderPal(agent)}
-          </div>
-        ))}
-      </Stage>
+      />
     </section>
   );
 };
