@@ -18,14 +18,17 @@ const SHELL = /^(ba|z)?sh$|^(powershell|pwsh|cmd)$/;
 const SPEAKS =
   /^([ef]?grep|rg|findstr|select-string|echo|printf|write-(host|output))$/;
 const BEFORE =
-  /^(\w+=.*|env|time|command|exec|nohup|sudo|xargs|if|then|else|elif|while|until|do|!|\{)$/;
+  /^(\w+=.*|env|time|timeout|nice|stdbuf|command|exec|nohup|sudo|xargs|if|then|else|elif|while|until|do|!|\{)$/;
+const BEFORE_VALUE = /^-[usIdgC]$/;
+const BEFORE_OPTION = /^(-.*|\d[\d.]*[smhd]?)$/;
+const DELETES = /^(rm|remove-item|ri|del|erase|rd|rmdir)$/;
 const GO = ['cd', 'pushd', 'set-location', 'sl'];
 const CLIMBS = /^(?:[^\s:]*[\\/])?\.\.(?:[\\/]|$)/;
 /** Both would empty the real packages behind the link in the copy. */
 const CLEAN_INSTALL =
   /^(ci|cit|ic|clean-install|install-clean|install-ci-test)$/;
 const NPM_VALUE = /^(--prefix|-C|-w|--workspace)$/;
-const ALL_PACKAGES = /(^|[\\/])node_modules[\\/]+\*?$/;
+const ALL_PACKAGES = /(^|[\\/,])node_modules[\\/]+\**(,|$)/;
 
 const toPlain = (text: string) =>
   text
@@ -47,13 +50,23 @@ const namesRoot = (command: string, { root, copy }: Place) => {
 };
 
 const readWords = (all: string[]) => {
-  const start = all.findIndex((word) => !BEFORE.test(word));
-  const words = start < 0 ? [] : all.slice(start);
+  const options: string[] = [];
+  let at = 0;
+  for (; at < all.length; at += 1) {
+    const word = all[at] ?? '';
+    if (BEFORE.test(word)) continue;
+    if (!at || !BEFORE_OPTION.test(word)) break;
+    options.push(word);
+    if (!BEFORE_VALUE.test(word)) continue;
+    at += 1;
+    options.push(all[at] ?? '');
+  }
+  const words = all.slice(at);
   const name = words[0]
     ?.split(/[\\/]/)
     .at(-1)
     ?.replace(/\.(exe|cmd)$/i, '');
-  return { name: name?.toLowerCase() ?? '', words };
+  return { name: name?.toLowerCase() ?? '', words, options };
 };
 
 const checkCommand = (
@@ -71,7 +84,7 @@ const checkCommand = (
     const { words: all, writes, depth } = part;
     while (folders.length <= depth) folders.push(folders.at(-1));
     folders.length = depth + 1;
-    const { name, words } = readWords(all);
+    const { name, words, options } = readWords(all);
     const inner = SHELL.test(name) && words.length > 2 && words.at(-1);
     const cwd = folders[depth];
     const innerMark = /^p/.test(name) ? '`' : undefined;
@@ -93,10 +106,11 @@ const checkCommand = (
     if (!hasCopy) continue;
 
     const empties = name === 'npm' && CLEAN_INSTALL.test(action);
-    if (empties || (name === 'rm' && words.some((w) => ALL_PACKAGES.test(w)))) {
+    const deletes = DELETES.test(name);
+    if (empties || (deletes && words.some((w) => ALL_PACKAGES.test(w)))) {
       return 'That would empty the packages of the user’s own folder, which are linked into your copy. Use `npm install` instead.';
     }
-    const climbs = (SPEAKS.test(name) ? writes : words)
+    const climbs = [...options, ...(SPEAKS.test(name) ? writes : words)]
       .flatMap((word) => [word, word.slice(word.indexOf('=') + 1)])
       .filter((word) => CLIMBS.test(word));
     if (cwd && isInside(cwd, copy)) {

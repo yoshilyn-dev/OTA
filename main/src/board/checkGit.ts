@@ -23,7 +23,10 @@ export const checkGit = (words: string[]): string | undefined => {
   const isOwn =
     files.length > 0 && !files.some((file) => EVERYTHING.test(file));
   if (name === 'checkout' && rest.includes('--') && isOwn) return;
-  if (name === 'restore' && !isOwn && !rest.includes('--staged')) return name;
+  const has = (option: RegExp) => rest.some((word) => option.test(word));
+  const isListOnly =
+    has(/^(--staged|-\w*S\w*)$/) && !has(/^(--worktree|-\w*W\w*)$/);
+  if (name === 'restore' && !isOwn && !isListOnly) return name;
   if (NEVER.includes(name)) return name;
   const list = LISTS[name];
   if (!list || rest.some((word) => list.test(word))) return;

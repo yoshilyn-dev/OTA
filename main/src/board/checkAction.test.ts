@@ -29,6 +29,7 @@ describe('checkAction', () => {
     'npm install && npm install left-pad && npm version',
     'rm -rf node_modules dist node_modules/.cache',
     'npm run ci && npm --prefix web run ci',
+    'NODE_PATH=../lib env -C web node a.js',
     'for d in web api; do cd $d && npm test && cd ..; done',
     'if [ -d web ]; then cd web && cat ../package.json; fi',
     'grep -rn "../utils" src > found.txt',
@@ -44,6 +45,8 @@ describe('checkAction', () => {
     'cd /d/My/Shop && npm test',
     'cp a.ts ../../../src/',
     'cd web && cp a.ts ../../x',
+    'env -C ../../.. rm a.txt',
+    'env --chdir=../../.. npm install',
     'cd web; cd ..; echo x >../a.ts',
     '(cd web && ls); cat ../a.ts',
     '(cd web && ls); pwd; (cat ../a.ts)',
@@ -67,6 +70,9 @@ describe('checkAction', () => {
     'git add . && git restore a.ts && git restore --staged .',
     'git checkout -- web/a.ts && git checkout HEAD~1 -- a.ts',
     'git branch --sort=-committerdate',
+    'git restore -S . && git restore --staged --worktree a.ts',
+    'timeout 10 git status && env -i git log && command -v git',
+    'git ls-files | xargs -n 1 grep commit',
     "# Don't git push\ngit status",
     'grep -rn "git push" docs',
     'echo "run git commit yourself"',
@@ -81,6 +87,15 @@ describe('checkAction', () => {
     'GIT_EDITOR=true git rebase main',
     'git stash',
     'git restore .',
+    'git restore --staged --worktree .',
+    'git restore -SW .',
+    'env -i git commit -m x',
+    'env -u HOME A=1 git push',
+    'timeout 10 git push',
+    'timeout -s KILL 1.5m git push',
+    'nice -n 5 git merge main',
+    'echo main | xargs -I {} git merge {}',
+    'env -i bash -c "git push"',
     'git checkout -- .',
     'git checkout main',
     "# Don't keep old changes\ngit reset --hard",
@@ -111,13 +126,24 @@ describe('checkAction', () => {
       'npm --prefix web ci',
       'rm -rf node_modules/',
       'rm -rf web/node_modules/*',
+      'timeout 60 npm ci',
     ]) {
       expect(run(command)).toContain('npm install');
     }
     const shell = { command: 'cd "web\\"; npm ci' };
     expect(checkAction('PowerShell', shell, place)).toContain('npm install');
-    const inside = { command: 'if (!(Test-Path node_modules/x)) {npm ci}' };
-    expect(checkAction('PowerShell', inside, place)).toContain('npm install');
+    for (const command of [
+      'if (!(Test-Path node_modules/x)) {npm ci}',
+      'Remove-Item -Recurse -Force node_modules\\*',
+      'Remove-Item -Path .\\web\\node_modules\\*,dist -Recurse',
+      'ri node_modules\\* -r -fo; npm install',
+      'cmd /c "del /s /q node_modules\\*"',
+    ]) {
+      const said = checkAction('PowerShell', { command }, place);
+      expect(said).toContain('npm install');
+    }
+    const link = { command: 'Remove-Item -Recurse -Force node_modules, dist' };
+    expect(checkAction('PowerShell', link, place)).toBeUndefined();
     expect(run('npm version patch')).toContain('commits');
     expect(run('npm version patch --no-git-tag-version')).toBeUndefined();
     const inFolder = { cwd: root, root, copy: root };
