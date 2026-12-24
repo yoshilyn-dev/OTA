@@ -1,0 +1,370 @@
+.board-page {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.board-page > .problem,
+.rest {
+  padding: 4px 26px 10px;
+}
+.rest {
+  color: var(--on-quiet);
+  font-weight: 500;
+}
+.stage {
+  --pad: 26px;
+  --gap: 14px;
+  --floor: 120px;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  isolation: isolate;
+  scroll-padding: 48px 26px 128px;
+  scrollbar-color: #3a3a3a transparent;
+  scrollbar-width: thin;
+}
+.stage-content {
+  display: grid;
+  grid-template: 1fr var(--floor) / minmax(0, 1fr);
+  min-width: max(
+    calc(4 * var(--gap) + 2 * var(--pad) + 5 * 152px),
+    calc(var(--places) * 92px + 2 * var(--pad))
+  );
+  min-height: 100%;
+}
+.light {
+  position: sticky;
+  z-index: -1;
+  top: 0;
+  grid-area: 1 / 1;
+  height: 0;
+  /* Its last pixel can stick out, and scrollbars would resize it again. */
+  overflow-x: clip;
+}
+.light canvas {
+  position: absolute;
+  left: 0;
+}
+.columns {
+  position: relative;
+  display: grid;
+  grid-area: 1 / 1;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--gap);
+  padding: 0 var(--pad) 18px;
+}
+.column h2 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0 -4px;
+  padding: 6px 4px 10px;
+  background: var(--board);
+  color: var(--on-quiet);
+  font-size: 28px;
+  transition: color 0.3s;
+}
+.column.lit h2 {
+  color: var(--on);
+}
+.column ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.slot {
+  position: relative;
+}
+.perch {
+  position: relative;
+  display: flex;
+  height: 64px;
+}
+
+.floor {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--places), minmax(0, 1fr));
+  gap: var(--gap);
+  padding: 0 var(--pad);
+  pointer-events: none;
+}
+.floor > canvas {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.floor .slot {
+  display: grid;
+  justify-items: center;
+  align-items: end;
+  padding-bottom: 47px;
+}
+
+.pal {
+  position: relative;
+  flex: none;
+  width: 72px;
+  height: 66px;
+  pointer-events: auto;
+  outline-offset: 0;
+}
+.pal .mascot {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.pal-name {
+  display: -webkit-box;
+  position: absolute;
+  overflow: hidden;
+  border-radius: 1px;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+  transition: opacity 0.15s;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.perch .pal-name {
+  bottom: 10px;
+  left: 86px;
+  width: max-content;
+  max-width: 84px;
+  -webkit-line-clamp: 3;
+}
+.floor .pal-name {
+  top: 80px;
+  left: 50%;
+  width: max-content;
+  max-width: 112px;
+  transform: translateX(-50%);
+  text-align: center;
+}
+.pal:hover .pal-name {
+  color: #fff;
+}
+.pal[aria-pressed="true"] .pal-name {
+  background: var(--on);
+  box-shadow: 0 0 0 4px var(--on);
+  color: var(--ink);
+}
+.pal.air .pal-name {
+  opacity: 0;
+}
+.pal.cheer .mascot {
+  animation: hop 0.34s ease-out infinite alternate;
+}
+@keyframes hop {
+  to {
+    translate: 0 -16px;
+  }
+}
+.envelope {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  width: 33px;
+  height: 24px;
+  pointer-events: none;
+}
+
+.ticket {
+  --card: #232323;
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 12px 14px 13px;
+  background: var(--card);
+  clip-path: var(--step);
+  isolation: isolate;
+  outline-offset: -5px;
+  transition:
+    background-color 0.3s,
+    color 0.3s;
+}
+.ticket:hover {
+  --card: #303030;
+}
+.ticket.now {
+  --card: var(--on);
+  color: var(--ink);
+}
+.ticket.now:hover {
+  --card: #fff;
+}
+.ticket.done {
+  --card: #161616;
+  color: var(--on-quiet);
+}
+.ticket.done:hover {
+  --card: #232323;
+}
+.ticket > b {
+  display: block;
+  font: 400 24px / 1 var(--pixel);
+}
+.ticket > strong {
+  display: -webkit-box;
+  margin-top: 3px;
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.ticket code {
+  display: -webkit-box;
+  margin: 8px -12px 0 0;
+  padding-right: 12px;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.ticket code::after {
+  display: inline-block;
+  width: 0.55em;
+  height: 1em;
+  margin: 0 -1.1em 0 4px;
+  background: currentColor;
+  vertical-align: -0.12em;
+  animation: caret 1s steps(1) infinite;
+  content: "";
+}
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+.ticket-note {
+  display: block;
+  margin-top: 6px;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.ticket .need {
+  display: block;
+  margin: 11px -6px -5px;
+  padding: 5px 8px 7px;
+  background: var(--ink);
+  color: var(--on);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.35;
+}
+/* A gradient here would make the window stand still the first time. */
+.ticket[aria-pressed="true"] {
+  background-color: #8a8a86;
+}
+.ticket[aria-pressed="true"]::before {
+  position: absolute;
+  z-index: -1;
+  inset: 4px;
+  background: var(--card);
+  clip-path: var(--step);
+  content: "";
+}
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.checks span {
+  margin-left: 5px;
+}
+.checks i,
+.check-list i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.checks .passed,
+.check-list .passed {
+  background: currentColor;
+}
+.checks .failed,
+.check-list .failed {
+  padding: 3px;
+  background: currentColor content-box;
+}
+
+.no-team {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 0 26px 40px;
+  overflow-y: auto;
+}
+.no-team p,
+.no-team small {
+  max-width: 46ch;
+}
+.no-team small,
+.no-team code {
+  color: var(--on-quiet);
+}
+.no-team .buttons {
+  margin: 8px 0 4px;
+}
+.no-team .button:not(.line) {
+  background: var(--on);
+  color: var(--ink);
+}
+.no-team .button:not(.line):hover {
+  background: #fff;
+}
+
+@container (max-width: 960px) {
+  .stage {
+    --pad: 18px;
+    --gap: 8px;
+  }
+  .board-page > .problem,
+  .rest {
+    padding: 4px 18px 10px;
+  }
+  .perch .pal-name {
+    max-width: 66px;
+    font-size: 13px;
+  }
+  .column h2 {
+    font-size: 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pal.cheer .mascot,
+  .ticket code::after {
+    animation: none;
+  }
+  .ticket,
+  .column h2 {
+    transition: none;
+  }
+}

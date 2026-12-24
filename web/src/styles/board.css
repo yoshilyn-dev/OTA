@@ -1,0 +1,336 @@
+.office {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) 10px clamp(
+      400px,
+      var(--side),
+      calc(100% - 430px)
+    );
+  height: 100%;
+  padding: 10px;
+}
+.board {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 28px;
+  background: var(--board);
+  color: var(--on);
+  overflow: hidden;
+  container-type: inline-size;
+}
+.side {
+  min-width: 0;
+  min-height: 0;
+}
+
+.divider {
+  position: relative;
+  outline-offset: -2px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.divider::after {
+  position: absolute;
+  inset: calc(50% - 24px) 3px;
+  background: var(--edge);
+  opacity: 0;
+  transition: opacity 0.12s;
+  content: "";
+}
+.divider:hover::after,
+.divider:active::after,
+.divider:focus-visible::after {
+  opacity: 1;
+}
+
+.board-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 18px 26px 8px;
+}
+.board-tools {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 230px;
+}
+.board-tools .picker {
+  padding: 8px 16px;
+  background: #1d1d1d;
+  font-size: 15px;
+}
+.board-tools .picker:where(:hover, [aria-expanded="true"]) {
+  background: #303030;
+}
+.board-head > .problem {
+  flex-basis: 100%;
+  padding: 4px 0;
+}
+@container (max-width: 960px) {
+  .board-head {
+    gap: 8px 14px;
+    padding: 14px 18px 8px;
+  }
+  .board-head h1 {
+    max-width: 110px;
+    font-size: 22px;
+    line-height: 19px;
+  }
+}
+@container (max-width: 560px) {
+  .board-head nav button {
+    padding: 8px 11px;
+  }
+  .board-head h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+}
+.board h1,
+.board h2 {
+  color: inherit;
+}
+.board-head nav {
+  display: flex;
+  gap: 4px;
+}
+.board-head nav button {
+  padding: 8px 16px;
+  border-radius: 99px;
+  font-weight: 500;
+}
+.board-head nav button:not([aria-current="page"]):hover {
+  background: #2b2b2b;
+}
+.board-head nav [aria-current="page"] {
+  background: var(--on);
+  color: var(--ink);
+}
+.asks {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 8px;
+  background: currentColor;
+}
+.board-head + .problem {
+  padding: 0 26px 8px;
+}
+.board .problem {
+  padding-bottom: 14px;
+  color: var(--on);
+}
+.board .button.line:hover {
+  background: var(--on);
+  color: var(--ink);
+}
+
+.projects {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 26px 26px;
+  overflow-y: auto;
+  scrollbar-color: #3a3a3a transparent;
+  scrollbar-width: thin;
+}
+.projects > p,
+.history > p {
+  max-width: 40ch;
+  padding: 8px 0 14px;
+  color: var(--on-quiet);
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0 14px;
+}
+.cards li {
+  display: grid;
+  grid-row: span 2;
+  grid-template: subgrid / minmax(0, 1fr);
+  margin-bottom: 14px;
+}
+.cards .mascot {
+  display: block;
+  margin-left: 12px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  grid-row: 2;
+  width: 100%;
+  min-height: 116px;
+  padding: 14px 16px 15px;
+  background: #232323;
+  clip-path: var(--step);
+  outline-offset: -5px;
+}
+.card:hover {
+  background: #303030;
+}
+.card strong {
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.card code,
+.card span {
+  overflow: hidden;
+  color: var(--on-quiet);
+  text-overflow: ellipsis;
+}
+.card code {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.card span {
+  margin-top: auto;
+  padding-top: 10px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.card .need {
+  margin: 11px -16px -15px;
+  padding: 7px 16px 9px;
+  background: var(--ink);
+  color: var(--on);
+  font-weight: 600;
+  font-size: 14px;
+}
+.card.now {
+  background: var(--on);
+  color: var(--ink);
+}
+.card.now:hover {
+  background: #fff;
+}
+.card:where(.now) code,
+.card:where(.now) span {
+  color: var(--body);
+}
+.card.add {
+  background: #161616;
+}
+.card.add:hover {
+  background: #232323;
+}
+.card[aria-current="true"] {
+  box-shadow: inset 0 0 0 4px var(--on-quiet);
+}
+
+.history {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 14px 0 26px;
+}
+.history[hidden] {
+  display: none;
+}
+.filters {
+  display: flex;
+  gap: 8px;
+  padding: 0 12px 10px 0;
+}
+.filters input,
+.filters .picker {
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 99px;
+  background: #1d1d1d;
+  font-size: 15px;
+}
+.filters input {
+  flex: 1;
+  min-width: 0;
+}
+.filters input::placeholder {
+  color: var(--on-quiet);
+}
+.filters input::-webkit-search-cancel-button {
+  filter: grayscale(1) invert(1);
+}
+.filters .picker {
+  width: 190px;
+}
+.filters .picker:hover,
+.filters .picker[aria-expanded="true"] {
+  background: #303030;
+}
+.days {
+  flex: 1;
+  min-height: 0;
+  margin-left: -14px;
+  padding: 0 12px 24px 0;
+  overflow-y: auto;
+  scrollbar-color: #3a3a3a transparent;
+  scrollbar-width: thin;
+}
+.days h2 {
+  margin: 20px 14px 6px;
+  font-size: 28px;
+}
+.days section:first-child h2 {
+  margin-top: 8px;
+}
+.chat-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px 72px;
+  align-items: baseline;
+  gap: 14px;
+  width: 100%;
+  height: 40px;
+  padding: 9px 14px;
+  clip-path: var(--step);
+  outline-offset: -4px;
+}
+.chat-row:hover {
+  background: #1d1d1d;
+}
+.chat-row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-row strong {
+  font-weight: 500;
+}
+.chat-row span,
+.chat-row time {
+  color: var(--on-quiet);
+  font-size: 14px;
+}
+.chat-row time {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.chat-row[aria-current="true"] {
+  background: var(--on);
+  color: var(--ink);
+}
+.chat-row[aria-current="true"] span,
+.chat-row[aria-current="true"] time {
+  color: var(--body);
+}
+@container (max-width: 500px) {
+  .chat-row {
+    grid-template-columns: minmax(0, 1fr) 84px 66px;
+    gap: 10px;
+  }
+  .filters .picker {
+    width: 150px;
+  }
+}
