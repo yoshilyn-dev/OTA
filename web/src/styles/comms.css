@@ -131,21 +131,30 @@
   color: var(--on);
 }
 
+/* 22 of the mascot's 32 pixels wide, whatever size `fitToScreen` gives them. */
+.comms {
+  --avatar: 44px;
+}
+@media (min-resolution: 1.25dppx) and (max-resolution: 1.4dppx) {
+  .comms {
+    --avatar: 52.8px;
+  }
+}
 .speaker {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
+  grid-template-columns: var(--avatar) minmax(0, 1fr);
   gap: 18px;
 }
 .speaker > .mascot {
   position: relative;
-  height: 40px;
+  height: var(--avatar);
   border-radius: 50%;
   background: var(--soft-hover);
   overflow: hidden;
 }
 /* Of the mascot's 32 rows, the one in the middle of the circle. */
 .speaker > .mascot > * {
-  --row: 17;
+  --row: 19;
   position: absolute;
   top: 50%;
   left: 50%;
@@ -169,11 +178,14 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.speaker-text .prose {
+  line-height: inherit;
+}
 .untyped {
   opacity: 0;
 }
 .said-note {
-  padding-left: 58px;
+  padding-left: calc(var(--avatar) + 18px);
   color: var(--quiet);
   font: 400 12.5px / 1.4 var(--mono);
   overflow-wrap: anywhere;
@@ -181,11 +193,15 @@
 .you small:where(:first-child) {
   font-size: 13px;
 }
+/* The browser would hold this button in place, not what you were reading. */
 .feed-rows > .link {
   justify-self: start;
   align-self: flex-start;
+  overflow-anchor: none;
 }
+/* Shrinking would flatten the rows off-screen, and the view jumps. */
 .comms .feed-rows {
+  flex-shrink: 0;
   min-height: 100%;
   justify-content: flex-end;
 }

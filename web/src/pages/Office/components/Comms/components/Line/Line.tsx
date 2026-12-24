@@ -5,9 +5,13 @@ import { Speaker } from '../Speaker/Speaker';
 import { Typed } from '../Typed/Typed';
 import { Words } from '../Words/Words';
 
+import { Markdown } from '~/components/Markdown/Markdown';
 import type { MascotName, Pose } from '~/constants/mascots';
 import type { SaidSchema } from '~shared/board';
 import { nameAgent } from '~shared/nameAgent';
+
+/** Typing it letter by letter would show its signs, and then jump. */
+const hasMarkdown = (text: string) => /\n|\*\*|\]\(/.test(text);
 
 type Props = {
   said: SaidSchema;
@@ -19,7 +23,10 @@ type Props = {
 
 export const Line = memo(({ said, mascot, pose, isNew, onTyped }: Props) => {
   const { id, from, to, text } = said;
-  const [typing, setTyping] = useState(isNew);
+  const isAnswer = to === 'you';
+  const [typing, setTyping] = useState(
+    isNew && !(isAnswer && hasMarkdown(text))
+  );
 
   if (to === null) return <p className='said-note'>{text}</p>;
   if (from === 'you') {
@@ -30,9 +37,9 @@ export const Line = memo(({ said, mascot, pose, isNew, onTyped }: Props) => {
       agent={from}
       mascot={mascot}
       pose={pose}
-      to={to === 'you' ? 'you' : nameAgent(to)}
+      to={isAnswer ? 'you' : nameAgent(to)}
     >
-      <p className='speaker-text'>
+      <div className='speaker-text'>
         {typing ? (
           <Typed
             text={text}
@@ -41,10 +48,12 @@ export const Line = memo(({ said, mascot, pose, isNew, onTyped }: Props) => {
               setTyping(false);
             }}
           />
+        ) : isAnswer ? (
+          <Markdown text={text} />
         ) : (
           <Words text={text} />
         )}
-      </p>
+      </div>
     </Speaker>
   );
 });
