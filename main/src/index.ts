@@ -1,0 +1,234 @@
+import { dirname, join, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  net,
+  protocol,
+  session,
+  shell,
+} from 'electron';
+
+import { createAgents } from './agents/createAgents';
+import { createBoards } from './board/createBoards';
+import { createSetup } from './board/createSetup';
+import { createAsks } from './chats/createAsks';
+import { createChats } from './chats/createChats';
+import { createHistory } from './chats/createHistory';
+import { CLAUDE_FOLDER } from './claude/claudeFolder';
+import { createClaude } from './claude/createClaude';
+import { readTrusted } from './claude/readTrusted';
+import { createCopies } from './copies/createCopies';
+import { createProcesses } from './createProcesses';
+import { createTray } from './createTray';
+import { handleRequests } from './handleRequests';
+import { createProjects } from './projects/createProjects';
+import { createTranscriber } from './voice/createTranscriber';
+
+const PAGE = 'app://office/index.html';
+// `DEV` is false in a build, so nothing outside can swap the page there.
+const DEV_PAGE = import.meta.env.DEV
+  ? process.env.ELECTRON_RENDERER_URL
+  : undefined;
+const WEB = join(import.meta.dirname, '../renderer');
+
+// With the graphics card, Windows drew at most 60 frames a second.
+app.disableHardwareAcceleration();
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'app',
+    privileges: { standard: true, secure: true, supportFetchAPI: true },
+  },
+]);
+
+const servePage = () =>
+  protocol.handle('app', (request) => {
+    const { pathname } = new URL(request.url);
+    const file = resolve(WEB, `.${decodeURIComponent(pathname)}`);
+    if (!file.startsWith(WEB + sep)) return new Response(null, { status: 404 });
+    return net.fetch(pathToFileURL(file).toString());
+  });
+
+const OWN = new URL(DEV_PAGE ?? PAGE);
+const isOwnPage = (url: string) => {
+  if (!URL.canParse(url)) return false;
+  const { protocol, host } = new URL(url);
+  return protocol === OWN.protocol && host === OWN.host;
+};
+
+const allowMicrophoneOnly = () => {
+  session.defaultSession.setPermissionRequestHandler(
+    (contents, permission, answer, details) => {
+      const types = ('mediaTypes' in details && details.mediaTypes) || [];
+      answer(
+        permission === 'media' &&
+          types.length > 0 &&
+          types.every((type) => type === 'audio') &&
+          isOwnPage(contents.getURL())
+      );
+    }
+  );
+  session.defaultSession.setPermissionCheckHandler(
+    (_, permission, origin, { mediaType }) =>
+      permission === 'media' && mediaType === 'audio' && isOwnPage(origin)
+  );
+};
+
+const TRAY_TEXT = {
+  asking: 'Claude needs your answer',
+  working: 'Claude is working',
+  background: 'Something Claude started is still running',
+  quiet: 'Claude is done',
+};
+
+/** Only the zoom keys. Electron's own menu would reload the page and lose text. */
+const allowZoomOnly = (window: BrowserWindow) => {
+  const roles = ['resetZoom', 'zoomIn', 'zoomOut'] as const;
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { label: 'Zoom', submenu: roles.map((role) => ({ role })) },
+    ])
+  );
+  window.setMenuBarVisibility(false);
+};
+
+const ICON = join(app.getAppPath(), 'resources/icon.ico');
+
+const openWindow = () => {
+  const window = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 860,
+    minHeight: 600,
+    show: false,
+    backgroundColor: '#ffffff',
+    icon: ICON,
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  window.once('ready-to-show', () => window.show());
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  window.webContents.on('will-navigate', (event) => {
+    if (!isOwnPage(event.url)) event.preventDefault();
+  });
+  window.loadURL(DEV_PAGE ?? PAGE);
+  return window;
+};
+
+const start = () => {
+  app.setAppUserModelId('office');
+  servePage();
+  allowMicrophoneOnly();
+
+  const window = openWindow();
+  allowZoomOnly(window);
+  const processes = createProcesses();
+  const claude = createClaude(processes.add);
+  const history = createHistory();
+  const projects = createProjects({
+    file: join(app.getPath('userData'), 'projects.json'),
+    listChats: history.list,
+    readTrusted,
+    appData: dirname(app.getPath('appData')),
+  });
+  const asks = createAsks();
+  const agents = createAgents(CLAUDE_FOLDER);
+  const copies = createCopies();
+  const setup = createSetup({ agents, copies, userFolder: CLAUDE_FOLDER });
+  const chats = createChats({
+    claude,
+    history,
+    asks,
+    checkFolder: projects.check,
+    emit: (event) => {
+      if (!window.isDestroyed()) window.webContents.send('event', event);
+    },
+  });
+  const boards = createBoards({
+    folder: join(app.getPath('userData'), 'boards'),
+    claude,
+    asks,
+    agents,
+    setup,
+    copies,
+    findChatEnd: history.findEnd,
+    checkFolder: projects.check,
+    emit: (board) => {
+      if (!window.isDestroyed()) window.webContents.send('board', board);
+    },
+  });
+  const findMood = () => {
+    const moods = [chats.findMood(), boards.findMood()];
+    const pressing = ['asking', 'working', 'background'] as const;
+    return pressing.find((mood) => moods.includes(mood)) ?? 'quiet';
+  };
+  const transcribe = createTranscriber(
+    join(app.getAppPath(), 'resources/whisper'),
+    processes.add
+  );
+  handleRequests({
+    window,
+    claude,
+    history,
+    projects,
+    chats,
+    asks,
+    setup,
+    boards,
+    transcribe,
+    isOwnPage,
+  });
+
+  let quitting = false;
+  const show = () => {
+    tray.hide();
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  };
+  const tray = createTray({
+    icon: ICON,
+    describe: () => TRAY_TEXT[findMood()],
+    onOpen: show,
+    onQuit: app.quit,
+  });
+
+  app.on('second-instance', () => {
+    // Opened again while it was still closing: come back once that is done.
+    if (window.isDestroyed()) app.relaunch();
+    else show();
+  });
+  app.on('before-quit', () => {
+    quitting = true;
+  });
+  window.on('close', (event) => {
+    if (quitting || findMood() === 'quiet') return;
+    event.preventDefault();
+    window.hide();
+    tray.show();
+  });
+  app.once('will-quit', async (event) => {
+    event.preventDefault();
+    const saved = boards.closeAll();
+    chats.closeAll();
+    await Promise.all([saved, processes.closeAll()]);
+    app.exit();
+  });
+};
+
+if (app.requestSingleInstanceLock()) {
+  app.on('window-all-closed', () => app.quit());
+  app.whenReady().then(start);
+} else {
+  app.quit();
+}
