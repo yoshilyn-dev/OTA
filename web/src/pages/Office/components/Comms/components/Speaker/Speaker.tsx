@@ -14,7 +14,7 @@ type Props = {
 };
 
 export const Speaker = ({ agent, mascot, pose, to, children }: Props) => (
-  <div className='speaker'>
+  <div className={pose === 'sleep' ? 'speaker asleep' : 'speaker'}>
     {pose ? (
       <Mascot name={mascot} pose={pose} />
     ) : (

@@ -133,18 +133,26 @@
 
 .speaker {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-columns: 40px minmax(0, 1fr);
   gap: 18px;
 }
 .speaker > .mascot {
   position: relative;
-  height: 46px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--soft-hover);
+  overflow: hidden;
 }
+/* Of the mascot's 32 rows, the one in the middle of the circle. */
 .speaker > .mascot > * {
+  --row: 17;
   position: absolute;
-  bottom: 0;
+  top: 50%;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translate(-50%, calc(-100% * var(--row) / 32));
+}
+.speaker.asleep > .mascot > * {
+  --row: 20;
 }
 .speaker-names {
   color: var(--quiet);
@@ -165,7 +173,7 @@
   opacity: 0;
 }
 .said-note {
-  padding-left: 66px;
+  padding-left: 58px;
   color: var(--quiet);
   font: 400 12.5px / 1.4 var(--mono);
   overflow-wrap: anywhere;
