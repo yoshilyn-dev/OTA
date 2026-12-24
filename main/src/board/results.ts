@@ -36,6 +36,13 @@ export const RESULTS = {
             .describe(
               'Places in this list, counted from 1, of tickets that have to be built first. Usually empty.'
             ),
+          files: z
+            .array(z.string().max(300))
+            .max(50)
+            .default([])
+            .describe(
+              'The paths, from the project root, of every file the ticket is expected to change. Tickets with no shared file can be built at the same time. A ticket with an empty list runs alone.'
+            ),
           message: z
             .string()
             .min(1)

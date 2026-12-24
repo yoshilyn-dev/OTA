@@ -44,12 +44,13 @@ const SPEC: ResultOf<'spec'> = {
   checks: ['It downloads'],
   message: 'Ready.',
 };
-const part = (agent: string, after: number[] = []) => ({
+const part = (agent: string, after: number[] = [], files: string[] = []) => ({
   title: `Part of ${agent}`,
   agent,
   brief: `For ${agent}`,
   checks: [],
   after,
+  files,
   message: `Take it, ${agent}.`,
 });
 
@@ -77,15 +78,24 @@ const play = (flow = FLOW, copies = true) => {
       work = addRequest(flow, work, wish);
       return game;
     },
-    start: () => {
+    start: (most = 9) => {
       const started: string[] = [];
-      for (let next = game.next(); next; next = game.next()) {
+      while (started.length < most) {
+        const next = game.next();
+        if (!next) break;
         const { ticket, agent } = next;
         started.push(`${agent} ${ticket}`);
         work = {
           ...work,
           tickets: work.tickets.map((each) =>
-            each.id === ticket ? { ...each, agent, state: 'working' } : each
+            each.id === ticket
+              ? {
+                  ...each,
+                  agent,
+                  state: 'working',
+                  runs: [...each.runs, { agent, step: each.step, chatId: '' }],
+                }
+              : each
           ),
         };
       }
@@ -156,10 +166,9 @@ describe('a request', () => {
     game.build(12);
     expect(game.start()).toEqual([]);
     game.build(13);
-    expect(game.start()).toEqual(['reviewer 12']);
+    expect(game.start()).toEqual(['reviewer 12', 'reviewer 13']);
     game.review(12, true);
-    expect(game.look()).toEqual(['12 review ready', '13 review waiting']);
-    game.start();
+    expect(game.look()).toEqual(['12 review ready', '13 review working']);
     game.review(13, true);
     expect(game.look()).toEqual(['12 review merge', '13 review ready']);
     expect(game.said).toEqual([
@@ -219,7 +228,9 @@ describe('the review', () => {
     const game = playBuilt();
     game.start();
     game.review(12, false);
-    expect(game.look()).toEqual(['12 doing waiting', '13 review waiting']);
+    expect(game.look()).toEqual(['12 doing waiting', '13 review working']);
+    expect(game.start()).toEqual([]);
+    game.review(13, true);
     expect(game.get(12)).toMatchObject({
       agent: 'backend',
       rounds: 1,
@@ -238,12 +249,12 @@ describe('the review', () => {
     game.start();
     game.build(12).start();
     game.review(12, false).pass(12);
-    expect(game.get(12)).toMatchObject({ state: 'ready', problem: '' });
+    expect(game.get(12)).toMatchObject({ need: 'merge', problem: '' });
   });
 
   it('is not disturbed by changes to the other parts', () => {
     const game = playBuilt();
-    expect(game.start()).toEqual(['reviewer 12']);
+    expect(game.start(1)).toEqual(['reviewer 12']);
     game.tell(13, 'Make it blue');
     expect(game.look()).toEqual(['12 review working', '13 doing waiting']);
     expect(game.get(13)).toMatchObject({
@@ -294,9 +305,16 @@ describe('a builder', () => {
     game.start();
     game.spec(12).start();
     game.split(12, part('frontend'), part('frontend'), part('frontend'));
-    expect(game.start()).toEqual(['backend 12', 'frontend 13']);
+    expect(game.start(2)).toEqual(['backend 12', 'frontend 13']);
     game.build(13);
     expect(game.start()).toEqual(['frontend 14']);
+  });
+  it('takes one more when everybody is busy', () => {
+    const game = play({ ...FLOW, share: 'turns' }).ask('A wish');
+    game.start();
+    game.spec(12).start();
+    game.split(12, part(''), part(''), part(''));
+    expect(game.start()).toEqual(['backend 12', 'frontend 13', 'backend 14']);
   });
 });
 
@@ -319,18 +337,20 @@ describe('a change in Setup', () => {
 });
 
 describe('several requests', () => {
-  it('go on side by side, each agent on one ticket', () => {
+  it('go on side by side, also with the same agent', () => {
     const game = play().ask('One').ask('Two');
-    expect(game.start()).toEqual(['translator 12']);
+    expect(game.start()).toEqual(['translator 12', 'translator 13']);
     game.spec(12);
-    expect(game.start()).toEqual(['manager 12', 'translator 13']);
+    expect(game.start()).toEqual(['manager 12']);
     game.spec(13).split(12, part('backend'), part('backend'));
     expect(game.look()).toEqual([
       '13 todo waiting',
       '12 doing waiting',
       '14 doing waiting',
     ]);
-    expect(game.start()).toEqual(['backend 12', 'manager 13']);
+    expect(game.start()).toEqual(['backend 12', 'backend 14', 'manager 13']);
+    game.split(13, part('backend'));
+    expect(game.start()).toEqual(['backend 13']);
   });
   it('finish what is furthest first', () => {
     const game = play({ ...FLOW, askAfter: ['spec'] })
@@ -342,10 +362,65 @@ describe('several requests', () => {
     expect(game.look()).toEqual(['12 spec waiting', '13 todo waiting']);
     expect(game.next()).toEqual({ ticket: 13, agent: 'manager' });
   });
-  it('take turns when they share your folder', () => {
-    const game = play(only('doing'), false).ask('One').ask('Two');
+});
+
+describe('requests that share your folder', () => {
+  const playTwo = (
+    one: ReturnType<typeof part>[],
+    two: ReturnType<typeof part>[]
+  ) => {
+    const game = play(FLOW, false).ask('One').ask('Two');
+    game.start();
+    game.spec(12).spec(13).start();
+    return game.split(12, ...one).split(13, ...two);
+  };
+  const change = (...files: string[]) => part('backend', [], files);
+
+  it('run together when they change different files', () => {
+    const game = playTwo([change('a.ts')], [change('b.ts', 'c.ts')]);
+    expect(game.get(13).files).toEqual(['b.ts', 'c.ts']);
+    expect(game.start()).toEqual(['backend 12', 'backend 13']);
+    game.build(12).build(13);
+    expect(game.start()).toEqual(['reviewer 12', 'reviewer 13']);
+  });
+  it('take turns when they change the same file', () => {
+    const game = playTwo(
+      [change('web/A.ts')],
+      [change('b.ts', '.\\web\\a.ts')]
+    );
     expect(game.start()).toEqual(['backend 12']);
     game.build(12);
+    expect(game.start()).toEqual(['reviewer 12']);
+    game.review(12, true);
+    expect(game.start()).toEqual(['backend 13']);
+  });
+  it.each([
+    ['first', [change()], [change('b.ts')]],
+    ['second', [change('a.ts')], [change()]],
+    ['third', [change('a.ts'), change()], [change('b.ts')]],
+  ])('take turns when files are not known: %s', (_, one, two) => {
+    const game = playTwo(one, two);
+    expect(game.start().map((each) => each.split(' ')[1])).not.toContain('13');
+  });
+  it('keep their files while they are stuck', () => {
+    const game = playTwo([change('a.ts')], [change('a.ts')]);
+    game.start();
+    game.build(12, false);
+    expect(game.look()).toContain('12 doing stuck');
+    expect(game.start()).toEqual([]);
+    expect(game.retry(12).start()).toEqual(['backend 12']);
+  });
+  it('never wait for each other', () => {
+    const game = playTwo(
+      [change('a.ts'), part('frontend', [1], ['b.ts'])],
+      [change('b.ts'), part('frontend', [1], ['a.ts'])]
+    );
+    expect(game.start()).toEqual(['backend 12']);
+    game.build(12);
+    expect(game.start()).toEqual(['frontend 14']);
+    game.build(14);
+    expect(game.start()).toEqual(['reviewer 12', 'reviewer 14']);
+    game.review(12, true).review(14, true);
     expect(game.start()).toEqual(['backend 13']);
   });
 });

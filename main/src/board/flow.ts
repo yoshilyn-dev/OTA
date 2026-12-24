@@ -121,6 +121,7 @@ export const addRequest = (flow: Rules, work: Work, wish: string): Work => {
     checks: [],
     rounds: 0,
     after: [],
+    files: [],
     runs: [],
     at: Date.now(),
     note: '',
@@ -191,6 +192,7 @@ export const takeResult = (
         after: part.after.flatMap((place) =>
           place >= 1 && place <= i ? [ids[place - 1] ?? id] : []
         ),
+        files: part.files,
         runs: i ? [] : ticket.runs,
       });
       return asks && i ? { ...next, state: 'ready', need: null } : next;
@@ -416,6 +418,17 @@ export const moveOn = (flow: Rules, work: Work, copies: boolean): Work => {
   }, work);
 };
 
+const toPath = (file: string) =>
+  file.replaceAll('\\', '/').replace(/^\.\//, '').toLowerCase();
+
+const isApart = (some: SavedTicket[], others: SavedTicket[]) => {
+  if ([...some, ...others].some(({ files }) => !files.length)) return false;
+  const taken = new Set(some.flatMap(({ files }) => files.map(toPath)));
+  return !others.some(({ files }) =>
+    files.some((file) => taken.has(toPath(file)))
+  );
+};
+
 export const pickNext = (
   flow: Rules,
   { tickets }: Work,
@@ -427,16 +440,27 @@ export const pickNext = (
     ticket.step === step &&
     (ticket.state === 'waiting' || ticket.state === 'working');
   const open = tickets.filter(({ step }) => step !== 'done');
-  // Without copies all work happens in one folder, so requests take turns.
-  const inFolder = open
-    .filter(({ step }) => step === 'doing' || step === 'review')
-    .map(({ request }) => request);
-  const first = Math.min(...inFolder);
+  const inFolder = open.filter(
+    ({ step }) => step === 'doing' || step === 'review'
+  );
+  const started = inFolder.filter(
+    ({ step, state, runs }) =>
+      step === 'review' ||
+      state === 'working' ||
+      runs.some((run) => run.step === 'doing')
+  );
+  const listFrom = (request: number) =>
+    inFolder.filter((each) => each.request === request);
+  // Judged per request, or two could wait for each other's tickets forever.
+  const isFree = (request: number) =>
+    started.some((each) => each.request === request) ||
+    started.every((each) => isApart(listFrom(request), listFrom(each.request)));
 
   const mayStart = (ticket: SavedTicket) => {
     const { step, request, after } = ticket;
     if (step !== 'doing' && step !== 'review') return true;
-    if (!copies && request !== first) return false;
+    // Without copies all requests are built in the same folder.
+    if (!copies && !isFree(request)) return false;
     const sisters = open.filter((each) => each.request === request);
     // They share one copy: nobody can judge what is still being changed.
     if (step === 'review') return !sisters.some((each) => isIn(each, 'doing'));
@@ -457,7 +481,8 @@ export const pickNext = (
   for (const ticket of waiting.filter(mayStart)) {
     const all = listAt(flow, ticket.step);
     const own = all.filter((name) => name === ticket.agent);
-    const agent = (own.length ? own : all).find((name) => !busy.has(name));
+    const able = own.length ? own : all;
+    const agent = able.find((name) => !busy.has(name)) ?? able[0];
     if (agent) return { ticket: ticket.id, agent };
   }
   return null;

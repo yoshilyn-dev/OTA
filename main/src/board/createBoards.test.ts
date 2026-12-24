@@ -116,12 +116,13 @@ const FLOW: FlowSchema = {
   bring: ['.env'],
 };
 const SPEC = { title: 'File', spec: 'Spec', checks: ['Works'], message: 'Go.' };
-const part = (agent: string) => ({
+const part = (agent: string, files: string[] = []) => ({
   title: agent,
   agent,
   brief: '',
   checks: [],
   after: [],
+  files,
   message: 'Yours.',
 });
 const SPLIT = {
@@ -183,6 +184,13 @@ describe('createBoards', () => {
   };
   const at = (name: string, nth = 0) =>
     until(() => fake.sessions.filter((each) => each.name === name)[nth]);
+  const reviewing = (ticket: number) =>
+    until(() =>
+      fake.sessions.find(
+        ({ name, pushed }) =>
+          name === 'reviewer' && pushed[0]?.includes(`<ticket>\n${ticket}. `)
+      )
+    );
   const look = async () =>
     (await boards.read(project)).tickets.map(({ id, step, state, need }) =>
       [id, step, need ?? state].join(' ')
@@ -269,11 +277,10 @@ describe('createBoards', () => {
     await until(() => shown?.tickets[0]?.act === 'Edit a.ts');
     backend.hand(BUILT);
     (await at('frontend')).hand(BUILT);
-    const reviewer = await at('reviewer');
-    await until(() => reviewer.pushed.length);
+    const reviewer = await reviewing(1);
     expect(reviewer.pushed[0]).toContain('Backend says: Built.');
     reviewer.hand(GOOD);
-    (await at('reviewer', 1)).hand(GOOD);
+    (await reviewing(2)).hand(GOOD);
     await settled(['1 review merge', '2 review ready']);
     expect(copies.merge).not.toHaveBeenCalled();
     await boards.merge({ project, ticket: 2 });
@@ -302,12 +309,36 @@ describe('createBoards', () => {
     expect(fake.sessions).toHaveLength(3);
   });
 
+  it('gives one agent several tickets, but not more than you want', async () => {
+    flow = {
+      ...flow,
+      atOnce: 2,
+      places: [{ agent: 'backend', step: 'doing' }],
+    };
+    for (const text of ['One', 'Two', 'Three']) {
+      await boards.create({ project, text });
+    }
+    const first = await at('backend');
+    await at('backend', 1);
+    await later();
+    expect(await look()).toEqual([
+      '1 doing working',
+      '2 doing working',
+      '3 doing waiting',
+    ]);
+    expect(await boards.list()).toEqual([{ project, working: 2, yours: 0 }]);
+    first.hand(BUILT);
+    await at('backend', 2);
+    expect(await boards.list()).toMatchObject([{ working: 2 }]);
+  });
+
   it('gives a builder the reason when review sends it back', async () => {
     const [backend, frontend] = await startBuilding();
     backend.hand(BUILT);
     frontend.hand(BUILT);
     const no = { passed: false, checks: [false], message: 'It crashes.' };
-    (await at('reviewer')).hand(no);
+    (await reviewing(1)).hand(no);
+    (await reviewing(2)).hand(GOOD);
     const again = await at('backend', 1);
     expect(again.options.resume).toBe(backend.options.sessionId);
     await until(() => again.pushed.length);
@@ -317,7 +348,6 @@ describe('createBoards', () => {
     await later();
     await boards.stop({ project, ticket: 1 });
     await boards.retry({ project, ticket: 1 });
-    (await at('reviewer', 1)).hand(GOOD);
     const third = await at('backend', 2);
     await until(() => third.pushed.length);
     expect(third.pushed[0]).toContain('Go on where you stopped');
@@ -557,6 +587,25 @@ describe('createBoards', () => {
     expect((await at('backend')).options.resume).toBe(
       backend.options.sessionId
     );
+  });
+
+  it('knows which files each ticket changes, also on an older board', async () => {
+    (await startOne()).hand(SPEC);
+    const { files: _, ...unknown } = part('frontend');
+    const tickets = [part('backend', ['a.ts', 'b.ts']), unknown];
+    (await at('project-manager')).hand({ ...SPLIT, tickets });
+    await at('frontend');
+    const list = async () =>
+      (await boards.read(project)).tickets.map(({ files }) => files);
+    expect(await list()).toEqual([['a.ts', 'b.ts'], []]);
+    await boards.closeAll();
+    const [name = ''] = readdirSync(join(root, 'boards'));
+    const file = join(root, 'boards', name);
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    for (const ticket of saved.tickets) delete ticket.files;
+    writeFileSync(file, JSON.stringify(saved));
+    start();
+    expect(await list()).toEqual([[], []]);
   });
 
   it('keeps what an agent did not read when the app closes', async () => {

@@ -80,6 +80,8 @@ export const ticketSchema = z.object({
   ),
   rounds: z.number().int().min(0),
   after: z.array(z.number()),
+  /** What it is expected to change. Empty means it could be anything. */
+  files: z.array(z.string().max(300)).max(50).default([]),
   runs: z.array(
     z.object({ agent: z.string(), step: stepSchema, chatId: z.string() })
   ),

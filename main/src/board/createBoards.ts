@@ -537,7 +537,7 @@ export const createBoards = (props: Props) => {
     const to = flow.places.find((place) => place.step === step)?.agent ?? null;
     if (!board.copies && !saved.tickets.length) {
       const why =
-        'This folder has no git history yet, so agents change your files directly, one request at a time.';
+        'This folder has no git history yet, so agents change your files directly. Requests only run together when they change different files.';
       say(board, why, null);
     }
     apply(board, next, [{ from: 'you', to, ticket: nextId, text }]);

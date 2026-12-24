@@ -17,6 +17,7 @@ const ticket: SavedTicket = {
   checks: [{ text: 'It downloads', state: 'open' }],
   rounds: 0,
   after: [],
+  files: [],
   runs: [],
   at: 0,
   note: '',
