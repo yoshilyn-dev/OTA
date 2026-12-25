@@ -6,6 +6,8 @@ import { DONE } from '~shared/steps';
 const ticketNowSchema = ticketSchema.extend({
   note: z.string(),
   cut: z.string().nullable().default(null),
+  /** What a review found so far, by the place of the check from 1. */
+  marks: z.record(z.string(), z.boolean()).default({}),
   /** How often it was sent back along each wire. */
   sent: z.record(z.string(), z.number()).default({}),
   /** A check sent it back, and it was not built again since. */

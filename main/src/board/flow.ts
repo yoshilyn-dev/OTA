@@ -182,6 +182,7 @@ export const newTicket = (
     changedAt: now,
     note: '',
     cut: null,
+    marks: {},
     sent: {},
     isBack: false,
     before: '',
@@ -293,6 +294,7 @@ export const takeResult = (
     note: '',
     problem: '',
     cut: null,
+    marks: {},
     // One yes is for one commit.
     isAllowed: known.isAllowed && !isCommitted,
   };

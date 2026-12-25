@@ -62,6 +62,7 @@ export const createPages = ({ tickets, steps, copies, runs }: Props) => {
     const {
       note,
       cut,
+      marks,
       sent,
       isBack,
       before,
@@ -76,6 +77,11 @@ export const createPages = ({ tickets, steps, copies, runs }: Props) => {
     const together = toMates(request.filter(({ step }) => step !== DONE));
     return {
       ...ticket,
+      checks: ticket.checks.map((check, i) => {
+        const passed = marks[i + 1];
+        if (passed === undefined) return check;
+        return { ...check, state: passed ? 'passed' : 'failed' };
+      }),
       act: run?.act ?? '',
       tokens: ticket.tokens + (run?.tokens ?? 0),
       waitsFor: listFirst(saved),

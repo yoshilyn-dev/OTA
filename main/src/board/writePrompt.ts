@@ -48,7 +48,7 @@ const describeWays = ({ job, ways, routes, mates, ticket }: Props) => {
   return `Choose in \`next\` who goes on with ${what}:\n${list(lines)}`;
 };
 
-const describeStep = ({ job, copy }: Props) => {
+const describeStep = ({ job, copy, ticket }: Props) => {
   switch (job) {
     case 'spec':
       return 'Your step: turn the request below into a short spec with checks that can pass or fail. Do not change any files. Ask the user a question only when the answer changes what gets built.';
@@ -65,8 +65,12 @@ const describeStep = ({ job, copy }: Props) => {
         copy
           ? 'See what changed with `git status` and `git diff HEAD`. New files only show up in the status. Changes of other tickets are in there too: judge only this one.'
           : 'This folder is not kept in git, so look at the files the ticket is about.',
+        ticket.checks.length > 0 &&
+          'Mark each check with `mark_check` as soon as you know whether it passes, before you try the next one. The user sees them count up.',
         'Send it back only for something that is really wrong, and say how to see it.',
-      ].join('\n');
+      ]
+        .filter(Boolean)
+        .join('\n');
     case 'commit':
       return copy
         ? 'Your step: write the line for the git history about the work below, in `commit`, the way this project writes them. Look at `git diff HEAD` first. Do not commit: the app does that with your line when the user merges. Do not change any files.'
@@ -129,7 +133,7 @@ export const writeFollowUp = (job: KindSchema, ticket: SavedTicket): string => {
     spec: 'Change the spec accordingly and hand it over again.',
     split: 'Split it again accordingly and hand all tickets over again.',
     build: again,
-    check: `It was worked on again. Review the ticket again, with all its checks. This is what it says now:\n\n${describeTicket(ticket)}`,
+    check: `It was worked on again. Review the ticket again, and mark each of its checks again as soon as you know. This is what it says now:\n\n${describeTicket(ticket)}`,
     commit: again,
     task: again,
   };

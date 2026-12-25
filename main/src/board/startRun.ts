@@ -47,6 +47,7 @@ type Props = {
   note: string;
   rules: { allow: string[]; ask: string[]; deny: string[] };
   onSend: (to: string, text: string) => string;
+  onMark: (place: number, passed: boolean) => string;
   onRead: (said: string[]) => void;
   onAct: (act: string) => void;
   /** The first time it uses something that could change a file. */
@@ -58,6 +59,7 @@ type Props = {
 };
 
 const SEND = 'mcp__office__send_message';
+const MARK = 'mcp__office__mark_check';
 const PATIENCE = 4000;
 const MOST_TURNS = 60;
 const CHANGES =
@@ -66,7 +68,7 @@ const CHANGES =
 const ONLY_READS =
   'You only choose here, so nothing may change. Look at the files with the Read tool.';
 
-const describeAgent = ({ source, description }: AgentSchema) => {
+const describeAgent = ({ source, description }: AgentSchema, own: string[]) => {
   const agent = readAgent(source);
   const { job, reads, tools, denied, skills, servers } = agent;
   const files = reads.map((path) => `- ${path}`).join('\n');
@@ -75,7 +77,7 @@ const describeAgent = ({ source, description }: AgentSchema) => {
     prompt: [job, files && `Read first:\n${files}`]
       .filter(Boolean)
       .join('\n\n'),
-    ...(tools && { tools: [...tools, 'AskUserQuestion', SEND] }),
+    ...(tools && { tools: [...tools, 'AskUserQuestion', ...own] }),
     ...(denied.length && { disallowedTools: denied }),
     ...(skills.length && { skills }),
     ...(servers.length && { mcpServers: servers }),
@@ -85,6 +87,7 @@ const describeAgent = ({ source, description }: AgentSchema) => {
 export const startRun = (props: Props) => {
   const { agent, job, ways, place, chatId, isResumed, prompt, rules } = props;
   const { folder, root, copy, mayCommit } = place;
+  const own = job === 'check' ? [SEND, MARK] : [SEND];
   const countTokens = createTokenCount();
   const unread = new Map<string, string[]>();
   const early: string[] = [];
@@ -97,7 +100,7 @@ export const startRun = (props: Props) => {
   const guard: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
     const { tool_name: name } = input;
-    const isChange = CHANGES.test(name) && name !== SEND;
+    const isChange = CHANGES.test(name) && !own.includes(name);
     const reason =
       job === 'pick' && isChange
         ? ONLY_READS
@@ -133,6 +136,24 @@ export const startRun = (props: Props) => {
           content: [{ type: 'text', text: props.onSend(to, text) }],
         })
       ),
+      ...(job === 'check'
+        ? [
+            tool(
+              'mark_check',
+              'Show the user right away whether a check of the ticket passes.',
+              {
+                check: z
+                  .number()
+                  .int()
+                  .describe('Its place in the list of checks, counted from 1.'),
+                passed: z.boolean(),
+              },
+              async ({ check, passed }) => ({
+                content: [{ type: 'text', text: props.onMark(check, passed) }],
+              })
+            ),
+          ]
+        : []),
     ],
   });
 
@@ -140,14 +161,14 @@ export const startRun = (props: Props) => {
   const options: Options = {
     cwd: folder,
     agent: agent.name,
-    agents: { [agent.name]: describeAgent(agent) },
+    agents: { [agent.name]: describeAgent(agent, own) },
     ...(agent.model !== 'inherit' && { model: agent.model }),
     ...(agent.effort && { effort: agent.effort }),
     // Inside the agent, it would only count for helpers.
     maxTurns,
     ...(isResumed ? { resume: chatId } : { sessionId: chatId }),
     permissionMode: 'auto',
-    settings: { permissions: { ...rules, allow: [...rules.allow, SEND] } },
+    settings: { permissions: { ...rules, allow: [...rules.allow, ...own] } },
     mcpServers: { office },
     outputFormat: toOutputFormat(job, ways),
     hooks: { PreToolUse: [{ hooks: [guard] }] },

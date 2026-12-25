@@ -78,6 +78,11 @@ export const describeStep = (
       return { label: 'Hand over', detail: text('message') };
     case 'mcp__office__send_message':
       return { label: `Tell ${nameAgent(text('to'))}`, detail: text('text') };
+    case 'mcp__office__mark_check':
+      return {
+        label: input.passed ? 'Pass check' : 'Fail check',
+        detail: String(input.check ?? ''),
+      };
     case 'ExitPlanMode':
       return { label: 'Plan for you', detail: '' };
     default: {

@@ -36,6 +36,7 @@ const ticket: SavedTicket = {
   sent: {},
   isBack: false,
   cut: null,
+  marks: {},
   before: '',
   hasActed: false,
   isAllowed: false,

@@ -416,6 +416,13 @@ export const createBoards = (props: Props) => {
       : 'They will read it when they go on. Do not wait for an answer.';
   };
 
+  const mark = (board: Board, id: number, place: number, passed: boolean) => {
+    const { checks, marks } = find(board, id);
+    if (!checks[place - 1]) return `This ticket has ${checks.length} checks.`;
+    edit(board, id, { marks: { ...marks, [place]: passed } });
+    return 'Marked.';
+  };
+
   const prepare = async (board: Board, run: Run) => {
     const { project } = board.saved;
     const { flow } = board;
@@ -615,6 +622,7 @@ export const createBoards = (props: Props) => {
         claude,
         asks,
         onSend: (to, text) => deliver(board, run, to, text),
+        onMark: (place, passed) => mark(board, ticket, place, passed),
         onRead: (said) => {
           const { note } = find(board, ticket);
           edit(board, ticket, { note: said.reduce(dropNote, note) });
