@@ -1,0 +1,194 @@
+section:where(.jobs, .no-team) {
+  outline: 0;
+}
+.jobs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 6px 14px 14px;
+}
+.jobs > :not(.job-output) {
+  margin: 0 12px;
+}
+.job-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.job-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 260px;
+  padding: 7px 14px 8px;
+  background: #1d1d1d;
+  clip-path: var(--step);
+  outline-offset: -4px;
+}
+.job-tabs button:hover {
+  background: #303030;
+}
+.job-tabs [aria-current="true"],
+.job-tabs [aria-current="true"]:hover {
+  background: var(--on);
+  color: var(--ink);
+}
+.job-tabs :where(svg, i) {
+  flex: none;
+}
+.job-tabs b {
+  overflow: hidden;
+  font: 400 22px / 1 var(--pixel);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-tabs small {
+  flex: none;
+  opacity: 0.72;
+}
+.job-light {
+  width: 8px;
+  height: 8px;
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.job-light.running {
+  background: currentColor;
+  animation: breathe 1.2s ease-in-out infinite alternate;
+}
+.jobs > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 0 12px;
+}
+.jobs > header > div {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.jobs :where(header code) {
+  display: block;
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jobs :where(header p) {
+  margin-top: 2px;
+  color: var(--on-quiet);
+  font-size: 14px;
+}
+.jobs :where(.button:not(.line)) {
+  background: var(--on);
+  color: var(--ink);
+}
+.jobs :where(.button:not(.line)):hover {
+  background: #fff;
+}
+.jobs :where(.button:disabled, .button:disabled:hover) {
+  background: #303030;
+  color: var(--on-quiet);
+}
+.job-output {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.job-output > [role="log"] {
+  height: 100%;
+  padding: 14px 16px;
+  background: #161616;
+  clip-path: var(--step);
+  outline-offset: -4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #3a3a3a transparent;
+  scrollbar-width: thin;
+}
+.job-output p {
+  padding-bottom: 8px;
+  color: var(--on-quiet);
+  font-size: 14px;
+}
+.job-output pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.job-output pre > span {
+  display: block;
+  min-height: 1lh;
+}
+.job-output a {
+  color: #fff;
+  text-decoration-color: var(--on-quiet);
+  text-underline-offset: 3px;
+}
+
+.job-side label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14.5px;
+}
+.own-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.own-command input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--soft);
+  color: var(--ink);
+  font: 400 13.5px / 1.45 var(--mono);
+}
+.scripts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 14px;
+  padding: 6px 0;
+}
+.scripts b {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scripts code {
+  grid-row: 2;
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scripts .button {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  padding: 6px 14px;
+  font-size: 14px;
+}
+.job-side .note {
+  margin-top: 22px;
+  font-size: 13.5px;
+}
+@container (max-width: 960px) {
+  .jobs {
+    padding: 4px 8px 10px;
+  }
+  .jobs > :not(.job-output) {
+    margin: 0 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .job-light.running {
+    animation: none;
+  }
+}

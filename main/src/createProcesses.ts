@@ -6,6 +6,13 @@ import { promisify } from 'node:util';
 const GRACE = 1500;
 const run = promisify(execFile);
 
+/**
+ * Windows does not end a program's own children with it, so /T is needed.
+ * It can't find a child whose own parent has already ended, as `start /b` does.
+ */
+const end = ({ pid }: ChildProcess) =>
+  run('taskkill', ['/pid', String(pid), '/t', '/f']);
+
 export const createProcesses = () => {
   const running = new Set<ChildProcess>();
 
@@ -16,18 +23,14 @@ export const createProcesses = () => {
       child.once('error', () => running.delete(child));
       return child;
     },
+    end,
     closeAll: async (grace = GRACE) => {
       const all = [...running];
       const finished = Promise.allSettled(
         all.map((child) => once(child, 'exit'))
       );
       await Promise.race([finished, sleep(grace)]);
-      // Windows does not end a program's own children with it, so /T is needed.
-      await Promise.allSettled(
-        [...running].map(({ pid }) =>
-          run('taskkill', ['/pid', String(pid), '/t', '/f'])
-        )
-      );
+      await Promise.allSettled([...running].map(end));
     },
   };
 };

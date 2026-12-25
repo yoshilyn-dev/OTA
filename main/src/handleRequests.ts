@@ -7,6 +7,7 @@ import type { createAsks } from './chats/createAsks';
 import type { createChats } from './chats/createChats';
 import type { createHistory } from './chats/createHistory';
 import type { createClaude } from './claude/createClaude';
+import type { createJobs } from './jobs/createJobs';
 import type { createProjects } from './projects/createProjects';
 import type { createTranscriber } from './voice/createTranscriber';
 
@@ -33,6 +34,7 @@ type Props = {
   asks: ReturnType<typeof createAsks>;
   setup: ReturnType<typeof createSetup>;
   boards: ReturnType<typeof createBoards>;
+  jobs: ReturnType<typeof createJobs>;
   transcribe: ReturnType<typeof createTranscriber>;
   isOwnPage: (url: string) => boolean;
 };
@@ -49,7 +51,7 @@ const nothing = async (work: unknown) => {
 
 export const handleRequests = (props: Props) => {
   const { window, claude, history, projects, chats, transcribe } = props;
-  const { asks, setup, boards } = props;
+  const { asks, setup, boards, jobs } = props;
   const setUp = async (project: string, work: () => Promise<unknown>) => {
     await projects.check(project);
     await work();
@@ -117,6 +119,13 @@ export const handleRequests = (props: Props) => {
     ticketChanges: boards.listChanges,
     mergeTicket: (ticket) => nothing(boards.merge(ticket)),
     discardTicket: (ticket) => nothing(boards.discard(ticket)),
+
+    listScripts: ({ project }) => jobs.listScripts(project),
+    listJobs: jobs.list,
+    startJob: jobs.start,
+    stopJob: ({ id }) => nothing(jobs.stop(id)),
+    removeJob: ({ id }) => nothing(jobs.remove(id)),
+    readOutput: ({ id }) => jobs.read(id),
 
     transcribe: async ({ audio, hints }) => ({
       text: await transcribe(audio, hints),

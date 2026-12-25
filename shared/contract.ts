@@ -48,6 +48,8 @@ const ticketPayloadSchema = projectSchema.extend({
   ticket: z.number().int().positive(),
 });
 
+const jobIdSchema = z.object({ id: z.uuid() });
+
 export const requestSchemas = {
   appVersion: z.undefined(),
   account: z.undefined(),
@@ -111,6 +113,17 @@ export const requestSchemas = {
   mergeTicket: ticketPayloadSchema,
   discardTicket: ticketPayloadSchema,
 
+  listScripts: projectSchema,
+  listJobs: z.undefined(),
+  startJob: projectSchema.extend({
+    /** Seen from the project. Empty is the project itself. */
+    folder: z.string().max(500),
+    command: z.string().trim().min(1).max(5000),
+  }),
+  stopJob: jobIdSchema,
+  removeJob: jobIdSchema,
+  readOutput: jobIdSchema,
+
   transcribe: z.object({
     audio: z.instanceof(Float32Array),
     hints: z.array(z.string().max(60)).max(60),
@@ -162,6 +175,20 @@ export type OpenChatSchema = {
 };
 
 export type CommandSchema = { name: string; about: string; hint: string };
+
+export type ScriptFolderSchema = {
+  folder: string;
+  scripts: { name: string; does: string; command: string }[];
+};
+
+/** A command that you started yourself. */
+export type JobSchema = RequestPayload<'startJob'> & {
+  id: string;
+  state: 'running' | 'done' | 'failed' | 'stopped';
+  code: number | null;
+  startedAt: number;
+  endedAt: number | null;
+};
 
 export type ChatItem = { id: string } & (
   | { kind: 'you'; text: string; images: number }
@@ -263,6 +290,13 @@ export type RequestResult = {
   ticketChanges: FileChangeSchema[];
   mergeTicket: null;
   discardTicket: null;
+  listScripts: ScriptFolderSchema[];
+  listJobs: JobSchema[];
+  startJob: { id: string };
+  stopJob: null;
+  removeJob: null;
+  /** The last lines, and how many came before them. */
+  readOutput: { lines: string[]; dropped: number };
   transcribe: { text: string };
 };
 

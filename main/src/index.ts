@@ -25,6 +25,7 @@ import { createProcesses } from './createProcesses';
 import { createTheme } from './createTheme';
 import { createTray } from './createTray';
 import { handleRequests } from './handleRequests';
+import { createJobs } from './jobs/createJobs';
 import { createProjects } from './projects/createProjects';
 import { createTranscriber } from './voice/createTranscriber';
 
@@ -81,8 +82,8 @@ const allowMicrophoneOnly = () => {
 const TRAY_TEXT = {
   asking: 'Claude needs your answer',
   working: 'Claude is working',
-  background: 'Something Claude started is still running',
-  quiet: 'Claude is done',
+  background: 'Something is still running',
+  quiet: 'Everything is done',
 };
 
 /** Only the zoom keys. Electron's own menu would reload the page and lose text. */
@@ -170,8 +171,9 @@ const start = async () => {
       if (!window.isDestroyed()) window.webContents.send('board', board);
     },
   });
+  const jobs = createJobs({ checkFolder: projects.check, processes });
   const findMood = () => {
-    const moods = [chats.findMood(), boards.findMood()];
+    const moods = [chats.findMood(), boards.findMood(), jobs.findMood()];
     const pressing = ['asking', 'working', 'background'] as const;
     return pressing.find((mood) => moods.includes(mood)) ?? 'quiet';
   };
@@ -188,6 +190,7 @@ const start = async () => {
     asks,
     setup,
     boards,
+    jobs,
     transcribe,
     isOwnPage,
   });

@@ -7,6 +7,8 @@ import { Chat } from './components/Chat/Chat';
 import { Comms } from './components/Comms/Comms';
 import { Divider } from './components/Divider/Divider';
 import { History } from './components/History/History';
+import { JobSide } from './components/JobSide/JobSide';
+import { Jobs } from './components/Jobs/Jobs';
 import { ProjectDetail } from './components/ProjectDetail/ProjectDetail';
 import { Projects } from './components/Projects/Projects';
 import { RunChat } from './components/RunChat/RunChat';
@@ -37,6 +39,7 @@ const TABS = [
   { id: 'board', name: 'Board' },
   { id: 'projects', name: 'Projects' },
   { id: 'history', name: 'History' },
+  { id: 'run', name: 'Run' },
   { id: 'setup', name: 'Setup' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -78,6 +81,7 @@ export const Office = () => {
   const [view, setView] = useState<View>(COMMS);
   const [picked, setPicked] = useState<SetupSelected>(null);
   const [routes, setRoutes] = useState<Record<string, string>>({});
+  const [job, setJob] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const chatCount = useRef(0);
 
@@ -89,7 +93,7 @@ export const Office = () => {
     trusted.find(({ path }) => path === lastProject)?.path ?? trusted[0]?.path;
   const tab =
     chosenTab ?? (project || projects.isPending ? 'board' : 'projects');
-  const onStage = tab === 'board' || tab === 'setup';
+  const onStage = tab === 'board' || tab === 'setup' || tab === 'run';
   const usual = onStage ? USUAL_BOARD_SHARE : USUAL_SHARE;
   const share = (onStage ? storedBoardShare : storedShare) ?? usual;
 
@@ -206,6 +210,7 @@ export const Office = () => {
             onSelect={setPicked}
           />
         )}
+        {tab === 'run' && project && <Jobs selected={job} onSelect={setJob} />}
         {onStage && !project && projects.isSuccess && (
           <div className='no-team'>
             <Mascot name='claude' pose='sleep' scale={3} />
@@ -298,6 +303,9 @@ export const Office = () => {
             onSelect={setPicked}
             onDark={setDark}
           />
+        )}
+        {tab === 'run' && project && (
+          <JobSide key={project} project={project} onSelect={setJob} />
         )}
         {!onStage && side?.kind === 'project' && (
           <ProjectDetail

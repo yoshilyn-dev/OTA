@@ -19,6 +19,7 @@ import './styles/chat.css';
 import './styles/stage.css';
 import './styles/comms.css';
 import './styles/setup.css';
+import './styles/jobs.css';
 
 import { Office } from '~/pages/Office/Office';
 
