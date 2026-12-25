@@ -4,7 +4,7 @@
   flex-direction: column;
   padding: 8px;
   background: var(--menu);
-  clip-path: var(--step);
+  border-radius: 12px;
   color: var(--on);
 }
 :root[data-theme="dark"] .menu {
@@ -19,6 +19,7 @@
 .menu [role="option"] {
   display: grid;
   padding: 8px 14px 9px;
+  border-radius: 6px;
   line-height: 1.3;
   cursor: pointer;
 }

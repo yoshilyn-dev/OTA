@@ -22,7 +22,7 @@
   margin: 4px 26px 14px;
   padding: 10px 12px 10px 18px;
   background: var(--on);
-  clip-path: var(--step);
+  border-radius: 12px;
   color: var(--ink);
 }
 .rest.bar > :first-child {
@@ -46,7 +46,7 @@
   padding: 26px 28px 28px;
   overflow-y: auto;
   background: var(--on);
-  clip-path: var(--step);
+  border-radius: 12px;
   color: var(--ink);
   animation: limit-rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -128,7 +128,7 @@
   padding: 6px 4px 10px;
   background: var(--board);
   color: var(--on-quiet);
-  font-size: 28px;
+  font-size: 20px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -269,7 +269,7 @@
   width: 100%;
   padding: 12px 14px 13px;
   background: var(--card);
-  clip-path: var(--step);
+  border-radius: 10px;
   isolation: isolate;
   outline-offset: -5px;
   transition:
@@ -295,7 +295,7 @@
 }
 .ticket > b {
   display: block;
-  font: 400 24px / 1 var(--pixel);
+  font: 600 17px / 24px var(--sans);
 }
 .ticket-route {
   position: absolute;
@@ -357,6 +357,7 @@
   display: block;
   margin: 11px -6px -5px;
   padding: 5px 8px 7px;
+  border-radius: 6px;
   background: var(--ink);
   color: var(--on);
   font-weight: 600;
@@ -372,7 +373,7 @@
   z-index: -1;
   inset: 4px;
   background: var(--card);
-  clip-path: var(--step);
+  border-radius: 6px;
   content: "";
 }
 .checks {
@@ -452,7 +453,8 @@
     font-size: 13px;
   }
   .column h2 {
-    font-size: 24px;
+    font-size: 17px;
+    line-height: 24px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

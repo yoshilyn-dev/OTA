@@ -23,29 +23,6 @@
   --menu-active: #3a3a3a;
   --sans: "Geist Variable", system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, Consolas, monospace;
-  --pixel: "Jersey 10", var(--sans);
-  --step: polygon(
-    0 8px,
-    4px 8px,
-    4px 4px,
-    8px 4px,
-    8px 0,
-    calc(100% - 8px) 0,
-    calc(100% - 8px) 4px,
-    calc(100% - 4px) 4px,
-    calc(100% - 4px) 8px,
-    100% 8px,
-    100% calc(100% - 8px),
-    calc(100% - 4px) calc(100% - 8px),
-    calc(100% - 4px) calc(100% - 4px),
-    calc(100% - 8px) calc(100% - 4px),
-    calc(100% - 8px) 100%,
-    8px 100%,
-    8px calc(100% - 4px),
-    4px calc(100% - 4px),
-    4px calc(100% - 8px),
-    0 calc(100% - 8px)
-  );
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -112,7 +89,8 @@ fieldset {
 h1,
 h2 {
   color: var(--ink);
-  font: 400 32px / 1 var(--pixel);
+  font: 600 22px / 28px var(--sans);
+  letter-spacing: -0.015em;
 }
 ul {
   padding: 0;

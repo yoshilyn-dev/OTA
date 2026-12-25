@@ -35,7 +35,7 @@
   margin-top: 18px;
   padding: 16px 18px 18px;
   background: var(--soft);
-  clip-path: var(--step);
+  border-radius: 12px;
 }
 .trust h3 {
   margin: 0;
@@ -141,8 +141,8 @@
 }
 .sign-in h1 {
   color: inherit;
-  font-size: 96px;
-  line-height: 0.8;
+  font-size: 64px;
+  line-height: 1.1;
 }
 .sign-in p {
   max-width: 40ch;

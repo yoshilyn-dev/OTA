@@ -14,8 +14,7 @@
   display: -webkit-box;
   min-height: 28px;
   overflow: hidden;
-  font-size: 28px;
-  line-height: 1;
+  font-size: 20px;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -82,7 +81,7 @@
   max-width: 84%;
   padding: 9px 14px 10px;
   background: var(--ink);
-  clip-path: var(--step);
+  border-radius: 12px;
   color: var(--on);
 }
 .you p {
@@ -206,10 +205,12 @@
   position: relative;
   margin: 10px 0;
   background: var(--soft);
-  clip-path: var(--step);
+  border-radius: 12px;
 }
 .code pre {
   padding: 14px 16px 15px;
+  border-radius: inherit;
+  outline-offset: -2px;
   overflow-x: auto;
   overflow-wrap: normal;
   scrollbar-color: var(--edge) transparent;
@@ -303,9 +304,10 @@ button.step[aria-expanded="true"] {
   margin: 4px 0 10px 18px;
   padding: 12px 14px;
   background: var(--soft);
-  clip-path: var(--step);
+  border-radius: 12px;
   color: var(--body);
   font-size: 12.5px;
+  outline-offset: -2px;
   overflow: auto;
   scrollbar-color: var(--edge) transparent;
   scrollbar-width: thin;
@@ -331,7 +333,7 @@ button.step[aria-expanded="true"] {
 .ask {
   padding: 16px 18px 18px;
   background: var(--soft);
-  clip-path: var(--step);
+  border-radius: 12px;
 }
 .ask h3 {
   color: var(--ink);
@@ -356,6 +358,7 @@ button.step[aria-expanded="true"] {
   max-height: 220px;
   margin-top: 10px;
   padding: 10px 12px;
+  border-radius: 6px;
   background: var(--paper);
   color: var(--ink);
   outline-offset: -2px;
@@ -416,6 +419,7 @@ button.step[aria-expanded="true"] {
   column-gap: 12px;
   margin: 0 -8px;
   padding: 6px 8px;
+  border-radius: 6px;
 }
 label.option:hover {
   background: var(--soft-hover);

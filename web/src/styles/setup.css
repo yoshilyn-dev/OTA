@@ -48,6 +48,7 @@
   max-width: calc(100% + 40px);
   margin: -4px -8px;
   padding: 4px 8px;
+  border-radius: 10px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -99,8 +100,8 @@
 .route-bar nav > :not(.picker) {
   padding: 7px 14px 8px;
   background: #1d1d1d;
-  clip-path: var(--step);
-  font: 400 22px / 1 var(--pixel);
+  border-radius: 10px;
+  font: 600 15px / 22px var(--sans);
   outline-offset: -4px;
 }
 .route-bar nav > :not(.picker):hover {
@@ -136,7 +137,7 @@
   max-width: min(560px, calc(100% - 36px));
   padding: 10px 18px 11px;
   background: var(--on);
-  clip-path: var(--step);
+  border-radius: 12px;
   color: var(--ink);
   font-weight: 500;
   transform: translateX(-50%);
@@ -163,7 +164,7 @@
   min-height: 56px;
   padding: 8px 14px;
   background: var(--on);
-  clip-path: var(--step);
+  border-radius: 10px;
   color: var(--ink);
   isolation: isolate;
   transition:
@@ -195,7 +196,7 @@
   z-index: -1;
   inset: 4px;
   background: var(--on);
-  clip-path: var(--step);
+  border-radius: 6px;
   content: "";
 }
 .setup .pal {
@@ -209,6 +210,7 @@
   inset: 0;
   width: auto;
   height: auto;
+  border-radius: 10px;
 }
 .block .pal .mascot {
   bottom: auto;
@@ -237,7 +239,7 @@
   z-index: -1;
   inset: 4px;
   background: #232323;
-  clip-path: var(--step);
+  border-radius: 6px;
   content: "";
 }
 .block-card > svg {
@@ -366,7 +368,7 @@
   height: 24px;
   padding: 0 3px;
   color: var(--on-quiet);
-  font: 400 20px / 24px var(--pixel);
+  font: 600 13px / 24px var(--sans);
   transform: translate(-50%, -50%);
   outline-color: var(--on);
 }
@@ -470,7 +472,7 @@
 }
 .amount b {
   min-width: 12px;
-  font: 400 24px / 1 var(--pixel);
+  font: 600 16px / 1 var(--sans);
   text-align: center;
 }
 .amount button {
@@ -575,7 +577,8 @@
   border-radius: 12px;
   background: none;
   color: var(--ink);
-  font: 400 32px / 1 var(--pixel);
+  font: 600 22px / 28px var(--sans);
+  letter-spacing: -0.015em;
 }
 .setup-side .name:hover {
   background: var(--soft);
@@ -612,7 +615,7 @@
   margin-top: 14px;
   padding: 10px 14px;
   background: var(--soft);
-  clip-path: var(--step);
+  border-radius: 12px;
   color: var(--ink);
   font-size: 14px;
 }
@@ -650,7 +653,7 @@
   margin: 6px 0 12px;
   padding: 14px 16px;
   background: var(--ink);
-  clip-path: var(--step);
+  border-radius: 12px;
   color: var(--on);
   font-size: 12.5px;
   overflow-wrap: anywhere;

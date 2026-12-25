@@ -82,7 +82,7 @@
   }
   .board-head h1 {
     max-width: 110px;
-    font-size: 22px;
+    font-size: 15px;
     line-height: 19px;
   }
 }
@@ -92,9 +92,6 @@
   }
   .version {
     margin-left: auto;
-  }
-  .board-head nav button {
-    padding: 8px 11px;
   }
   .board-head h1 {
     position: absolute;
@@ -116,6 +113,15 @@
   padding: 8px 16px;
   border-radius: 99px;
   font-weight: 500;
+}
+@container (max-width: 560px) {
+  .board-head nav {
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  .board-head nav button {
+    padding: 8px;
+  }
 }
 .board-head nav button:not([aria-current="page"]):hover {
   background: #2b2b2b;
@@ -180,7 +186,7 @@
   min-height: 116px;
   padding: 14px 16px 15px;
   background: #232323;
-  clip-path: var(--step);
+  border-radius: 12px;
   outline-offset: -5px;
 }
 .card:hover {
@@ -212,8 +218,9 @@
   overflow-wrap: anywhere;
 }
 .card .need {
-  margin: 11px -16px -15px;
-  padding: 7px 16px 9px;
+  margin: 11px -8px -7px;
+  padding: 5px 8px 7px;
+  border-radius: 6px;
   background: var(--ink);
   color: var(--on);
   font-weight: 600;
@@ -295,7 +302,7 @@
 }
 .days h2 {
   margin: 20px 14px 6px;
-  font-size: 28px;
+  font-size: 20px;
 }
 .days section:first-child h2 {
   margin-top: 8px;
@@ -308,7 +315,7 @@
   width: 100%;
   height: 40px;
   padding: 9px 14px;
-  clip-path: var(--step);
+  border-radius: 10px;
   outline-offset: -4px;
 }
 .chat-row:hover {

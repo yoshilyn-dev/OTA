@@ -9,7 +9,6 @@ import {
 
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
-import '@fontsource/jersey-10';
 
 import './styles/base.css';
 import './styles/controls.css';
