@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { type BrowserWindow, dialog, ipcMain } from 'electron';
 import { z } from 'zod';
 
@@ -6,9 +8,11 @@ import type { createSetup } from './board/createSetup';
 import type { createAsks } from './chats/createAsks';
 import type { createChats } from './chats/createChats';
 import type { createHistory } from './chats/createHistory';
+import { CLAUDE_FOLDER } from './claude/claudeFolder';
 import type { createClaude } from './claude/createClaude';
 import type { createJobs } from './jobs/createJobs';
 import type { createProjects } from './projects/createProjects';
+import { createUsage } from './usage/createUsage';
 import type { createTranscriber } from './voice/createTranscriber';
 
 import {
@@ -60,6 +64,10 @@ export const handleRequests = (props: Props) => {
     await work();
     return nothing(boards.refresh(project));
   };
+  const readUsage = createUsage({
+    folder: join(CLAUDE_FOLDER, 'projects'),
+    askLimits: claude.usage,
+  });
   const handlers: Handlers = {
     appVersion: props.findVersion,
     restart: () => nothing(props.restart()),
@@ -130,6 +138,8 @@ export const handleRequests = (props: Props) => {
     stopJob: ({ id }) => nothing(jobs.stop(id)),
     removeJob: ({ id }) => nothing(jobs.remove(id)),
     readOutput: ({ id }) => jobs.read(id),
+
+    usage: () => readUsage(),
 
     transcribe: async ({ audio, hints }) => ({
       text: await transcribe(audio, hints),

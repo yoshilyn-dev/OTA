@@ -125,6 +125,8 @@ export const requestSchemas = {
   removeJob: jobIdSchema,
   readOutput: jobIdSchema,
 
+  usage: z.undefined(),
+
   transcribe: z.object({
     audio: z.instanceof(Float32Array),
     hints: z.array(z.string().max(60)).max(60),
@@ -189,6 +191,20 @@ export type JobSchema = RequestPayload<'startJob'> & {
   code: number | null;
   startedAt: number;
   endedAt: number | null;
+};
+
+type SpanSchema = {
+  /** From 0 to 100. */
+  used: number;
+  until: number;
+};
+
+export type UsageSchema = {
+  limits: { five: SpanSchema | null; week: SpanSchema | null };
+  /** 30 local days, today last. The day is written as 2026-12-25. */
+  days: { day: string; tokens: number; projects: Record<string, number> }[];
+  /** Over the same 30 days, biggest first. */
+  models: { model: string; tokens: number }[];
 };
 
 export type VersionSchema = {
@@ -306,6 +322,7 @@ export type RequestResult = {
   removeJob: null;
   /** The last lines, and how many came before them. */
   readOutput: { lines: string[]; dropped: number };
+  usage: UsageSchema;
   transcribe: { text: string };
 };
 

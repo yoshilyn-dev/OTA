@@ -16,6 +16,8 @@ import { RunChat } from './components/RunChat/RunChat';
 import { Setup } from './components/Setup/Setup';
 import { SetupSide } from './components/SetupSide/SetupSide';
 import { SignIn } from './components/SignIn/SignIn';
+import { Usage } from './components/Usage/Usage';
+import { UsageSide } from './components/UsageSide/UsageSide';
 
 import { Mascot } from '~/components/Mascot/Mascot';
 import { Problem } from '~/components/Problem/Problem';
@@ -40,6 +42,7 @@ const TABS = [
   { id: 'board', name: 'Board' },
   { id: 'projects', name: 'Projects' },
   { id: 'history', name: 'History' },
+  { id: 'usage', name: 'Usage' },
   { id: 'run', name: 'Run' },
   { id: 'setup', name: 'Setup' },
 ] as const;
@@ -83,6 +86,7 @@ export const Office = () => {
   const [picked, setPicked] = useState<SetupSelected>(null);
   const [routes, setRoutes] = useState<Record<string, string>>({});
   const [job, setJob] = useState<string | null>(null);
+  const [marked, setMarked] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const chatCount = useRef(0);
 
@@ -95,8 +99,9 @@ export const Office = () => {
   const tab =
     chosenTab ?? (project || projects.isPending ? 'board' : 'projects');
   const onStage = tab === 'board' || tab === 'setup' || tab === 'run';
-  const usual = onStage ? USUAL_BOARD_SHARE : USUAL_SHARE;
-  const share = (onStage ? storedBoardShare : storedShare) ?? usual;
+  const hasChats = tab === 'projects' || tab === 'history';
+  const usual = hasChats ? USUAL_SHARE : USUAL_BOARD_SHARE;
+  const share = (hasChats ? storedShare : storedBoardShare) ?? usual;
 
   const latest = projects.data?.[0]?.path;
   const side: Side | null =
@@ -138,7 +143,7 @@ export const Office = () => {
   if (account.data?.plan === null) return <SignIn />;
 
   const shownChat = side?.kind === 'chat' ? side.chatId : null;
-  const chatInView = !onStage
+  const chatInView = hasChats
     ? shownChat
     : tab === 'board' && view.kind === 'chat'
       ? view.chatId
@@ -213,6 +218,7 @@ export const Office = () => {
           />
         )}
         {tab === 'run' && project && <Jobs selected={job} onSelect={setJob} />}
+        {tab === 'usage' && <Usage marked={marked} />}
         {onStage && !project && projects.isSuccess && (
           <div className='no-team'>
             <Mascot name='claude' pose='sleep' scale={3} />
@@ -244,7 +250,7 @@ export const Office = () => {
         share={share}
         usual={usual}
         onMove={(next) => box.current?.style.setProperty('--side', `${next}%`)}
-        onChange={onStage ? setBoardShare : setShare}
+        onChange={hasChats ? setShare : setBoardShare}
       />
       <main className='side'>
         {tab === 'board' && project && view.kind === 'comms' && (
@@ -309,7 +315,8 @@ export const Office = () => {
         {tab === 'run' && project && (
           <JobSide key={project} project={project} onSelect={setJob} />
         )}
-        {!onStage && side?.kind === 'project' && (
+        {tab === 'usage' && <UsageSide marked={marked} onMark={setMarked} />}
+        {hasChats && side?.kind === 'project' && (
           <ProjectDetail
             key={side.path}
             path={side.path}
@@ -317,7 +324,7 @@ export const Office = () => {
             onRemoved={() => setChosen(null)}
           />
         )}
-        {!onStage && side?.kind === 'chat' && (
+        {hasChats && side?.kind === 'chat' && (
           <Chat
             key={side.key}
             project={side.project}
@@ -329,7 +336,7 @@ export const Office = () => {
             onProject={() => openProject(side.project)}
           />
         )}
-        {!onStage && !side && projects.isSuccess && (
+        {hasChats && !side && projects.isSuccess && (
           <div className='nothing'>
             <Mascot name='claude' pose='sleep' scale={3} />
             <h2>No projects yet</h2>
