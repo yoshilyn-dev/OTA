@@ -254,7 +254,8 @@ export const createBoards = (props: Props) => {
   };
 
   const read = async (project: string, file: string): Promise<Board> => {
-    const store = createStore(join(folder, file), savedBoardSchema, {
+    const path = join(folder, file);
+    const store = createStore(path, savedBoardSchema, {
       project,
       nextId: 1,
       paused: false,
@@ -262,7 +263,11 @@ export const createBoards = (props: Props) => {
       said: [],
       requests: {},
     });
-    const saved = await store.read();
+    // An empty board would hide its tickets, and the next change replace them.
+    const saved = await store.readOrFail().catch((cause) => {
+      const why = `Its saved file could not be read, and was left as it is: ${path}`;
+      throw new Error(why, { cause });
+    });
     const board: Board = {
       saved,
       store,

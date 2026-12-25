@@ -11,6 +11,9 @@ import { dirname } from 'node:path';
 
 import type { z } from 'zod';
 
+const isMissing = (error: unknown) =>
+  error instanceof Error && 'code' in error && error.code === 'ENOENT';
+
 const keepDamaged = async (file: string) => {
   const { mtimeMs } = await stat(file);
   const kept = `${file}.${Math.round(mtimeMs)}.damaged`;
@@ -24,11 +27,23 @@ export const createStore = <T>(
 ) => {
   let last: Promise<unknown> = Promise.resolve();
 
+  /** Empty only when there is no file yet. Leaves one it cannot read alone. */
+  const readOrFail = async (): Promise<T> => {
+    let text: string;
+    try {
+      text = await readFile(file, 'utf8');
+    } catch (error) {
+      if (isMissing(error)) return empty;
+      throw error;
+    }
+    return schema.parse(JSON.parse(text));
+  };
+
   const read = async (): Promise<T> => {
     try {
-      return schema.parse(JSON.parse(await readFile(file, 'utf8')));
+      return await readOrFail();
     } catch {
-      // There is no file yet, or it was kept before.
+      // It can be kept already.
       await keepDamaged(file).catch(() => undefined);
       return empty;
     }
@@ -36,6 +51,7 @@ export const createStore = <T>(
 
   return {
     read,
+    readOrFail,
     change: (edit: (value: T) => T): Promise<void> => {
       const next = last.then(async () => {
         const text = JSON.stringify(edit(await read()), null, 2);
