@@ -75,7 +75,7 @@ export const WirePanel = ({ route, wire, onRoute, onAllSettings }: Props) => {
           label='When to go this way'
           max={200}
           placeholder='When it is about the server'
-          note={`${nameBlock(from)} has more than one way on, and picks with the help of this.`}
+          note='There is more than one way from here, and this helps to pick one.'
           value={hint}
           onSave={(next) => change({ hint: next })}
         />

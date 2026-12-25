@@ -8,10 +8,9 @@
 .setup .stage-content {
   min-width: max(
     calc(
-      56px +
       var(--count) *
       var(--least) +
-      (var(--count) + 1) *
+      var(--count) *
       var(--gap) +
       2 *
       var(--pad)
@@ -21,7 +20,7 @@
 }
 .setup .columns {
   grid-template-columns:
-    56px repeat(var(--steps), minmax(var(--least), 1fr))
+    repeat(var(--steps), minmax(var(--least), 1fr))
     0 minmax(var(--least), 1fr);
   padding-bottom: 64px;
   user-select: none;
@@ -40,7 +39,7 @@
   content: "";
 }
 .setup .column:first-of-type h2::before {
-  left: calc(-56px - var(--pad) - var(--gap));
+  left: calc(-1 * var(--pad));
 }
 .setup .column:last-of-type h2::before {
   right: calc(4px - var(--pad));
@@ -152,10 +151,6 @@
 .block + .block {
   margin-top: 40px;
 }
-.columns > .block {
-  align-self: start;
-  margin-top: var(--title);
-}
 .block .perch {
   position: static;
   height: 56px;
@@ -188,13 +183,6 @@
 .block-card small {
   margin-top: 3px;
   line-height: 1.3;
-}
-.block-card :where(button) {
-  margin: -8px -14px;
-  padding: 8px 0;
-  font: 400 24px / 40px var(--pixel);
-  text-align: center;
-  outline-offset: -5px;
 }
 .block:hover .block-card {
   background: #fff;

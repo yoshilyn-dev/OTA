@@ -31,7 +31,7 @@ import { nameAgent } from '~shared/nameAgent';
 import { checkWire } from '~shared/routes/checkWire';
 import { createWire } from '~shared/routes/createWire';
 import { toBlockId } from '~shared/routes/toBlockId';
-import { DONE, START } from '~shared/steps';
+import { DONE } from '~shared/steps';
 import { toSlug } from '~shared/toSlug';
 
 const FRESH: Omit<AgentFormSchema, 'name'> = {
@@ -263,18 +263,6 @@ export const Setup = ({
           )
         }
         renderStep={renderStep}
-        start={
-          <Block
-            id={START}
-            state={findState(START)}
-            onPull={pull(START, 'done')}
-          >
-            <button type='button' onClick={() => onSelect(null)}>
-              You
-              <span className='unseen'>, shows the settings of this route</span>
-            </button>
-          </Block>
-        }
         end={
           <button
             type='button'

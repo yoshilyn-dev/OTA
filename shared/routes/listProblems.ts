@@ -14,7 +14,7 @@ export const listProblems = (
   if (!blocks.length) return ['Nobody works on this route yet.'];
   const forward = wires.filter(({ when }) => when === 'done');
   if (!forward.some(({ from }) => from === START)) {
-    return ['Draw a wire from You to whoever starts.'];
+    return ['Choose who new tickets go to.'];
   }
   const ids = blocks.map(toBlockId);
   const known = new Set([START, DONE, ...ids]);

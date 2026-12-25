@@ -33,9 +33,7 @@ describe('listProblems', () => {
   });
   it('says what is missing', () => {
     expect(list([])).toEqual(['Nobody works on this route yet.']);
-    expect(list(['doing/bob'])).toEqual([
-      'Draw a wire from You to whoever starts.',
-    ]);
+    expect(list(['doing/bob'])).toEqual(['Choose who new tickets go to.']);
     const wires: Drawn[] = [['start', 'doing/bob']];
     expect(list(['doing/bob', 'review/dan'], ...wires)).toEqual([
       'Nothing leads to Dan.',

@@ -14,8 +14,7 @@ type Props = {
   lit: (step: string) => boolean;
   renderTitle?: (column: Column) => ReactNode;
   renderStep: (step: string) => ReactNode;
-  /** Before the first column, and between the last step and Done. */
-  start?: ReactNode;
+  /** Between the last step and Done. */
   end?: ReactNode;
   /** Drawn over the columns. */
   over?: ReactNode;
@@ -29,7 +28,6 @@ export const Stage = ({
   lit,
   renderTitle = ({ name }) => name,
   renderStep,
-  start,
   end,
   over,
   places,
@@ -58,7 +56,6 @@ export const Stage = ({
           floor={floor}
         />
         <div className='columns'>
-          {start}
           {columns.map((column) => (
             <Fragment key={column.id}>
               {column.id === DONE && end}
