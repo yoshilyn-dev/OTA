@@ -155,7 +155,7 @@ export const Setup = ({
     <Pal
       key={agent}
       agent={agent}
-      scale={2}
+      scale={1}
       mascot={chooseMascot(agent, flow)}
       pose='idle'
       selected={isSelected(agent)}
@@ -293,7 +293,7 @@ export const Setup = ({
             disabled={hire.isPending}
             onClick={addAgent}
           >
-            <PixelIcon name='hire' scale={3} />
+            <PixelIcon name='hire' />
             <span className='pal-name'>New agent</span>
           </button>
         </div>

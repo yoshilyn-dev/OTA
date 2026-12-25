@@ -1,9 +1,10 @@
 .setup .stage {
-  --floor: 112px;
+  --floor: 82px;
+  --perch: 36px;
   --gap: 48px;
   --least: 132px;
   --title: 44px;
-  scroll-padding: 48px 26px 128px;
+  scroll-padding: 48px 26px 98px;
 }
 .setup .stage-content {
   min-width: max(
@@ -154,7 +155,7 @@
 }
 .block .perch {
   position: static;
-  height: 56px;
+  height: var(--perch);
 }
 .block-card {
   position: relative;
@@ -213,9 +214,12 @@
   border-radius: 10px;
 }
 .block .pal .mascot {
+  display: flex;
+  align-items: flex-end;
+  top: 0;
   bottom: auto;
-  top: -9px;
-  left: 6px;
+  left: 10px;
+  height: var(--perch);
   transform: none;
 }
 .drawing .block:not(.open, .over, .wrong) .block-card {
@@ -253,7 +257,7 @@
 .port {
   position: absolute;
   z-index: 2;
-  top: 76px;
+  top: calc(var(--perch) + 20px);
   right: -8px;
   width: 16px;
   height: 16px;
@@ -453,9 +457,8 @@
   position: relative;
   display: grid;
   place-items: end center;
-  width: 64px;
-  height: 64px;
-  padding-bottom: 3px;
+  width: 34px;
+  height: 34px;
   color: var(--on);
   pointer-events: auto;
 }
@@ -662,15 +665,14 @@
 }
 .mascots {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
   gap: 4px;
   margin-top: 12px;
 }
 .mascots button {
   display: grid;
   place-items: end center;
-  height: 58px;
-  padding-bottom: 6px;
+  padding-bottom: 8px;
   overflow: hidden;
   border-radius: 10px;
 }

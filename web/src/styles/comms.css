@@ -154,7 +154,7 @@
 }
 /* Of the mascot's 32 rows, the one in the middle of the circle. */
 .speaker > .mascot > * {
-  --row: 19;
+  --row: 15;
   position: absolute;
   top: 50%;
   left: 50%;
