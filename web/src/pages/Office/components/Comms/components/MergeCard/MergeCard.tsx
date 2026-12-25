@@ -9,7 +9,6 @@ import { joinWords } from '~/utils/joinWords';
 type Props = {
   project: string;
   ticket: BoardTicket;
-  together: BoardTicket[];
   copies: boolean;
   onChanges: (ticket: number) => void;
   onAnswered: () => void;
@@ -18,13 +17,13 @@ type Props = {
 export const MergeCard = ({
   project,
   ticket,
-  together,
   copies,
   onChanges,
   onAnswered,
 }: Props) => {
   const { mutate, isPending, error } = useTicketAction(project, onAnswered);
   useFocusBack(isPending);
+  const { together, discarded } = ticket;
   const numbers = joinWords(together.map(({ id }) => id));
 
   return (
@@ -40,7 +39,7 @@ export const MergeCard = ({
       <ThrowAway
         project={project}
         ticket={ticket.id}
-        together={together}
+        together={discarded}
         copies={copies}
         onAnswered={onAnswered}
       >

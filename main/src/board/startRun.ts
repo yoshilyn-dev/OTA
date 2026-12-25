@@ -17,13 +17,19 @@ import { checkAction } from './checkAction';
 import { createTokenCount } from './createTokenCount';
 import type { Way } from './listWays';
 import { type Limit, readLimit } from './readLimit';
-import { RESULTS, type Result, toOutputFormat } from './results';
+import {
+  type Job,
+  type Picked,
+  RESULTS,
+  type Result,
+  toOutputFormat,
+} from './results';
 
-import type { AgentSchema, KindSchema } from '~shared/board';
+import type { AgentSchema } from '~shared/board';
 import type { AskSchema } from '~shared/contract';
 
 type Outcome =
-  | { kind: 'result'; result: Result }
+  | { kind: 'result'; result: Result | Picked }
   | { kind: 'stopped' }
   /** `limit`: it can go on, once you say so. */
   | { kind: 'failed' | 'limit'; problem: string };
@@ -32,7 +38,7 @@ type Props = {
   claude: Pick<ReturnType<typeof createClaude>, 'open'>;
   asks: Pick<ReturnType<typeof createAsks>, 'listen'>;
   agent: AgentSchema;
-  job: KindSchema;
+  job: Job;
   ways: Way[];
   place: { folder: string; root: string; copy: string; mayCommit: boolean };
   chatId: string;
@@ -54,7 +60,11 @@ type Props = {
 const SEND = 'mcp__office__send_message';
 const PATIENCE = 4000;
 const MOST_TURNS = 60;
-const CHANGES = /^(Edit|Write|NotebookEdit|Bash|PowerShell|Task|Agent|mcp__)/;
+const CHANGES =
+  /^(Edit|Write|NotebookEdit|Bash|PowerShell|Monitor|Task|Agent|mcp__)/;
+
+const ONLY_READS =
+  'You only choose here, so nothing may change. Look at the files with the Read tool.';
 
 const describeAgent = ({ source, description }: AgentSchema) => {
   const agent = readAgent(source);
@@ -86,14 +96,18 @@ export const startRun = (props: Props) => {
 
   const guard: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
-    const reason = checkAction(
-      input.tool_name,
-      (input.tool_input ?? {}) as Record<string, unknown>,
-      { cwd: input.cwd, root, copy, mayCommit }
-    );
+    const { tool_name: name } = input;
+    const isChange = CHANGES.test(name) && name !== SEND;
+    const reason =
+      job === 'pick' && isChange
+        ? ONLY_READS
+        : checkAction(
+            name,
+            (input.tool_input ?? {}) as Record<string, unknown>,
+            { cwd: input.cwd, root, copy, mayCommit }
+          );
     if (!reason) {
-      const { tool_name: name } = input;
-      if (hasActed || !CHANGES.test(name) || name === SEND) return {};
+      if (hasActed || !isChange) return {};
       hasActed = true;
       props.onChange();
       return {};
@@ -196,7 +210,7 @@ export const startRun = (props: Props) => {
       // Closing takes a moment, and what is said by then is for the next one.
       isOver = true;
       if (data) {
-        const result = { job, value: data } as Result;
+        const result = { job, value: data } as Result | Picked;
         return { kind: 'result', result };
       }
       const problem = message.result.trim() || 'It handed over nothing.';

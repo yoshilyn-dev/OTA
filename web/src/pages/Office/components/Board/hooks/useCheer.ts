@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { BoardTicket } from '~/utils/findTicketOf';
-import { isNewlyDone } from '~/utils/isNewlyDone';
-
 const CHEER_FOR = 3000;
 
-export const useCheer = (tickets: BoardTicket[]) => {
-  const before = useRef(tickets);
+/** `done`: how many tickets are, once that is known. */
+export const useCheer = (done: number | undefined) => {
+  const before = useRef(done);
   const [cheering, setCheering] = useState(false);
 
   useEffect(() => {
-    if (isNewlyDone(before.current, tickets)) setCheering(true);
-    before.current = tickets;
-  }, [tickets]);
+    const was = before.current;
+    if (was !== undefined && done !== undefined && done > was) {
+      setCheering(true);
+    }
+    before.current = done;
+  }, [done]);
 
   useEffect(() => {
     if (!cheering) return;

@@ -19,9 +19,14 @@ import { pickFolder } from './pickFolder';
 import { readElsewhere } from './readElsewhere';
 import { readLines } from './readLines';
 import { readMessages } from './readMessages';
+import { readSpoken } from './readSpoken';
 import { toMessages } from './toMessages';
 
-import type { ChatState, ChatSummarySchema } from '~shared/contract';
+import type {
+  ChatState,
+  ChatSummarySchema,
+  SpokenSchema,
+} from '~shared/contract';
 
 const LONGEST_FIRST = 300;
 const SAVED_CHATS = join(CLAUDE_FOLDER, 'projects');
@@ -36,11 +41,14 @@ export const createHistory = () => {
     // Windows saves one folder with and without capitals. Keep one spelling.
     const spelling = new Map<string, string>();
     return sessions.flatMap((session) => {
-      const { sessionId, firstPrompt, createdAt, lastModified } = session;
+      const { sessionId, customTitle, createdAt, lastModified } = session;
+      // Claude Code no longer finds it in a very long chat.
+      const { firstPrompt = '' } = session;
       const key = session.cwd?.toLowerCase() ?? '';
       const cwd = spelling.get(key) ?? session.cwd;
       // Chats in the temp folder are leftovers of tests and scripts.
-      if (!cwd || !firstPrompt || isInside(cwd, tmpdir())) return [];
+      if (!cwd || isInside(cwd, tmpdir())) return [];
+      if (!firstPrompt && !customTitle) return [];
       if (TICKET_COPY.test(cwd)) return [];
       spelling.set(key, cwd);
       return [
@@ -89,6 +97,16 @@ export const createHistory = () => {
     return file ? readLines(await readFile(file, 'utf8')) : [];
   };
 
+  const readSaid = async (chatId: string): Promise<SpokenSchema> => {
+    try {
+      const lines = await readAll(chatId);
+      return { chatId, missing: !lines.length, lines: readSpoken(lines) };
+    } catch (error) {
+      console.error(error);
+      return { chatId, missing: true, lines: [] };
+    }
+  };
+
   const readUntold = async (id: string, project: string) => {
     const lines = findUntold(await readAll(id));
     const items = readMessages(lines.flatMap(toMessages), project);
@@ -119,5 +137,5 @@ export const createHistory = () => {
     };
   };
 
-  return { list, read, readUntold, findTitle, findEnd, readNew };
+  return { list, read, readSaid, readUntold, findTitle, findEnd, readNew };
 };

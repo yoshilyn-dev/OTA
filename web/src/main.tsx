@@ -14,12 +14,14 @@ import './styles/base.css';
 import './styles/controls.css';
 import './styles/board.css';
 import './styles/detail.css';
+import './styles/talk.css';
 import './styles/chat.css';
 import './styles/stage.css';
 import './styles/comms.css';
 import './styles/setup.css';
 import './styles/jobs.css';
 import './styles/usage.css';
+import './styles/jump.css';
 
 import { Office } from '~/pages/Office/Office';
 

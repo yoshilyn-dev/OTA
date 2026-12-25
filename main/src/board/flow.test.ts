@@ -189,6 +189,16 @@ const playBuilt = () => {
 };
 
 describe('a request', () => {
+  it('keeps the model and effort you chose, also when it is split', () => {
+    const how = { model: 'opus', effort: 'high' } as const;
+    const game = play().ask('A wish', how);
+    expect(game.get(12)).toMatchObject(how);
+    game.start();
+    game.spec(12).start();
+    game.split(12, part('backend'), part('frontend'));
+    expect(game.get(12)).toMatchObject(how);
+    expect(game.get(13)).toMatchObject(how);
+  });
   it('goes from your words to a merge', () => {
     const game = play().ask('Teachers want   their grades');
     expect(game.get(12).title).toBe('Teachers want their grades');
@@ -363,6 +373,23 @@ describe('a change in Setup', () => {
     expect(game.look()).toEqual(['12 review merge', '13 review ready']);
     const early = play().ask('A wish').change(only('todo', 'doing'));
     expect(early.look()).toEqual(['12 todo waiting']);
+  });
+  it('keeps the spec when the route changed while it was written', () => {
+    const work = addRequest(FLOW, EMPTY, 'A file with grades');
+    const flow = only('doing', 'review');
+    const value = { ...SPEC, next: 'todo/manager' };
+    const moved = takeResult(flow, work, 12, { job: 'spec', value }, true);
+    expect(moved.work.tickets).toMatchObject([
+      {
+        need: 'stuck',
+        title: 'Grades file',
+        brief: 'The spec',
+        checks: [{ text: 'It downloads', state: 'open' }],
+      },
+    ]);
+    expect(moved.work.requests[12]?.spec).toBe('The spec');
+    const [next] = moveOn(flow, retry(moved.work, 12, true), true).tickets;
+    expect(next).toMatchObject({ step: 'doing', brief: 'The spec' });
   });
   it('never skips the building', () => {
     const game = play(only('doing', 'review')).ask('A wish');

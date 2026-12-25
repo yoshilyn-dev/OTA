@@ -1,9 +1,10 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
+
+import { JobSide } from '../JobSide/JobSide';
 
 import { JobTabs } from './components/JobTabs/JobTabs';
 import { Output } from './components/Output/Output';
 
-import { Mascot } from '~/components/Mascot/Mascot';
 import { Problem } from '~/components/Problem/Problem';
 import {
   useJobsQuery,
@@ -16,94 +17,139 @@ import { useSteadyClicks } from '~/hooks/useSteadyClicks';
 import { describeJob } from '~/utils/describeJob';
 import { nameFolder } from '~/utils/nameFolder';
 
+/** Nothing chosen shows the last command. */
+export type ShownJob = { kind: 'job'; id: string } | { kind: 'new' } | null;
+
 type Props = {
-  selected: string | null;
-  onSelect: (id: string | null) => void;
+  project: string;
+  isOpen: boolean;
+  shown: ShownJob;
+  onOpen: (isOpen: boolean) => void;
+  onShow: (shown: ShownJob) => void;
 };
 
-export const Jobs = ({ selected, onSelect }: Props) => {
-  const { data: jobs, ...query } = useJobsQuery();
+export const Jobs = ({ project, isOpen, shown, onOpen, onShow }: Props) => {
+  const { data: jobs = [], ...query } = useJobsQuery();
   const start = useStartJob();
   const stop = useStopJob();
   const remove = useRemoveJob();
-  const page = useRef<HTMLElement>(null);
+  const [command, setCommand] = useState('');
+  const drawer = useRef<HTMLElement>(null);
   const isPending = start.isPending || stop.isPending || remove.isPending;
   useFocusBack(isPending);
-  const job = jobs?.find(({ id }) => id === selected) ?? jobs?.at(-1);
-  const keepSteady = useSteadyClicks(String(job?.state === 'running'));
-
-  if (query.isError) {
-    return (
-      <Problem
-        text='The commands could not be read.'
-        error={query.error}
-        onRetry={query.refetch}
-      />
-    );
-  }
-  if (!jobs) return null;
-  if (!job) {
-    return (
-      <section ref={page} className='no-team' tabIndex={-1} aria-label='Run'>
-        <Mascot name='claude' pose='sleep' scale={3} />
-        <h2>Nothing is running</h2>
-        <p>
-          Start a script on the right, or type a command of your own. You see
-          here what it says.
-        </p>
-      </section>
-    );
-  }
-  const { id, project, folder, command, state } = job;
-  const isRunning = state === 'running';
+  const chosen = shown?.kind === 'job' ? shown.id : null;
+  const job =
+    shown?.kind === 'new'
+      ? undefined
+      : (jobs.find(({ id }) => id === chosen) ?? jobs.at(-1));
+  const isRunning = job?.state === 'running';
+  const keepSteady = useSteadyClicks(String(isRunning));
   const error = start.error ?? stop.error ?? remove.error;
-  const runAgain = () =>
+
+  const showJob = (id: string) => onShow({ kind: 'job', id });
+  const runAgain = ({ project, folder, command }: NonNullable<typeof job>) =>
     start.mutate(
       { project, folder, command },
-      { onSuccess: (next) => onSelect(next.id) }
+      { onSuccess: ({ id }) => showJob(id) }
     );
-  const takeOff = () =>
+  const takeOff = (id: string) =>
     remove.mutate(id, {
       onSuccess: () => {
-        onSelect(null);
-        page.current?.focus();
+        onShow(null);
+        drawer.current?.focus();
       },
     });
 
   return (
-    <section ref={page} className='jobs' tabIndex={-1} aria-label='Run'>
-      <JobTabs jobs={jobs} selected={id} onSelect={onSelect} />
-      <div className='job-panel'>
-        <header>
-          <div>
-            <code>{command}</code>
-            <p role='status'>
-              {`${describeJob(job)}, in ${nameFolder(folder || project)}`}
-            </p>
-          </div>
-          <button
-            type='button'
-            className='button'
-            disabled={isPending}
-            onClickCapture={keepSteady}
-            onClick={() => (isRunning ? stop.mutate(id) : runAgain())}
-          >
-            {isRunning ? 'Stop' : 'Run again'}
-          </button>
-          {!isRunning && (
+    <section
+      ref={drawer}
+      className={isOpen ? 'jobs open' : 'jobs'}
+      tabIndex={-1}
+      aria-label='Run'
+    >
+      <div className='job-bar'>
+        <button
+          type='button'
+          className='job-toggle'
+          aria-expanded={isOpen}
+          onClick={() => onOpen(!isOpen)}
+        >
+          <svg viewBox='0 0 10 10' aria-hidden='true'>
+            <path d='M1.5 6.75 5 3.25l3.5 3.5' />
+          </svg>
+          Run
+        </button>
+        <JobTabs
+          jobs={jobs}
+          selected={isOpen && job ? job.id : null}
+          onSelect={(id) =>
+            isOpen && id === job?.id ? onOpen(false) : showJob(id)
+          }
+        />
+        <button
+          type='button'
+          className='job-new'
+          aria-current={isOpen && !job && 'true'}
+          onClick={() =>
+            isOpen && !job ? onOpen(false) : onShow({ kind: 'new' })
+          }
+        >
+          New command
+        </button>
+        <kbd>Ctrl J</kbd>
+      </div>
+      {isOpen && query.isError && (
+        <Problem
+          text='The commands could not be read.'
+          error={query.error}
+          onRetry={query.refetch}
+        />
+      )}
+      {isOpen && !job && !query.isPending && (
+        <JobSide
+          key={project}
+          project={project}
+          text={command}
+          onText={setCommand}
+          onSelect={(id) => {
+            showJob(id);
+            drawer.current?.focus();
+          }}
+        />
+      )}
+      {isOpen && job && (
+        <div className='job-panel'>
+          <header>
+            <div>
+              <code>{job.command}</code>
+              <p role='status'>
+                {`${describeJob(job)}, in ${nameFolder(job.folder || job.project)}`}
+              </p>
+            </div>
             <button
               type='button'
-              className='button line'
+              className='button'
               disabled={isPending}
-              onClick={takeOff}
+              onClickCapture={keepSteady}
+              onClick={() => (isRunning ? stop.mutate(job.id) : runAgain(job))}
             >
-              Remove
+              {isRunning ? 'Stop' : 'Run again'}
             </button>
-          )}
-        </header>
-        {error && <Problem text='That did not work.' error={error} />}
-        <Output key={id} id={id} isRunning={isRunning} />
-      </div>
+            {!isRunning && (
+              <button
+                type='button'
+                className='button line'
+                disabled={isPending}
+                onClick={() => takeOff(job.id)}
+              >
+                Remove
+              </button>
+            )}
+          </header>
+          {error && <Problem text='That did not work.' error={error} />}
+          <Output key={job.id} id={job.id} isRunning={isRunning} />
+        </div>
+      )}
     </section>
   );
 };

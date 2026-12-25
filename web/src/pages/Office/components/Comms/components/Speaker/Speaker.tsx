@@ -9,7 +9,8 @@ type Props = {
   agent: string;
   mascot: MascotName;
   pose?: Pose;
-  to: string;
+  /** Without it, the agent talks while it works, to nobody. */
+  to?: string;
   children: ReactNode;
 };
 
@@ -22,7 +23,8 @@ export const Speaker = ({ agent, mascot, pose, to, children }: Props) => (
     )}
     <div>
       <p className='speaker-names'>
-        <b>{nameAgent(agent)}</b> {`to ${to}`}
+        <b>{nameAgent(agent)}</b>
+        {to && ` to ${to}`}
       </p>
       {children}
     </div>

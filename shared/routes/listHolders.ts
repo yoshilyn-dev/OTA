@@ -20,16 +20,8 @@ const isApart = (some: Part[], others: Part[]) => {
   );
 };
 
-/**
- * Without copies, all requests are built in your own folder. These tickets of
- * other requests have it, because they could change the same files.
- */
-export const listHolders = (
-  ticket: Part,
-  tickets: Part[],
-  steps: StepSchema[]
-): number[] => {
-  if (ticket.state !== 'waiting' || !usesFolder(ticket, steps)) return [];
+/** `listHolders` for many tickets, which goes through the whole list once. */
+export const createHolders = (tickets: Part[], steps: StepSchema[]) => {
   const inFolder = tickets.filter(
     (each) => each.step !== DONE && usesFolder(each, steps)
   );
@@ -42,12 +34,25 @@ export const listHolders = (
         (run) => run.step === step || findKind(steps, run.step) === 'build'
       )
   );
-  const listOf = (request: number) =>
-    inFolder.filter((each) => each.request === request);
-  const { request } = ticket;
-  // Judged per request, or two could wait for each other's tickets forever.
-  if (started.some((each) => each.request === request)) return [];
-  return started
-    .filter((each) => !isApart(listOf(request), listOf(each.request)))
-    .map(({ id }) => id);
+  const requests = Map.groupBy(inFolder, ({ request }) => request);
+  const listOf = (request: number) => requests.get(request) ?? [];
+  return (ticket: Part): number[] => {
+    if (ticket.state !== 'waiting' || !usesFolder(ticket, steps)) return [];
+    const { request } = ticket;
+    // Judged per request, or two could wait for each other's tickets forever.
+    if (started.some((each) => each.request === request)) return [];
+    return started
+      .filter((each) => !isApart(listOf(request), listOf(each.request)))
+      .map(({ id }) => id);
+  };
 };
+
+/**
+ * Without copies, all requests are built in your own folder. These tickets of
+ * other requests have it, because they could change the same files.
+ */
+export const listHolders = (
+  ticket: Part,
+  tickets: Part[],
+  steps: StepSchema[]
+): number[] => createHolders(tickets, steps)(ticket);

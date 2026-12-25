@@ -1,4 +1,10 @@
-import { type CSSProperties, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { Board } from './components/Board/Board';
 import { BoardTools } from './components/BoardTools/BoardTools';
@@ -7,20 +13,25 @@ import { Chat } from './components/Chat/Chat';
 import { Comms } from './components/Comms/Comms';
 import { Divider } from './components/Divider/Divider';
 import { History } from './components/History/History';
-import { JobSide } from './components/JobSide/JobSide';
-import { Jobs } from './components/Jobs/Jobs';
+import { Jobs, type ShownJob } from './components/Jobs/Jobs';
+import { Jump } from './components/Jump/Jump';
 import { NewVersion } from './components/NewVersion/NewVersion';
+import { ProjectChanges } from './components/ProjectChanges/ProjectChanges';
 import { ProjectDetail } from './components/ProjectDetail/ProjectDetail';
 import { Projects } from './components/Projects/Projects';
+import { Rail } from './components/Rail/Rail';
+import { Replay } from './components/Replay/Replay';
 import { RunChat } from './components/RunChat/RunChat';
 import { Setup } from './components/Setup/Setup';
 import { SetupSide } from './components/SetupSide/SetupSide';
 import { SignIn } from './components/SignIn/SignIn';
+import { type Talk, TalkTabs } from './components/TalkTabs/TalkTabs';
 import { Usage } from './components/Usage/Usage';
 import { UsageSide } from './components/UsageSide/UsageSide';
 
 import { Mascot } from '~/components/Mascot/Mascot';
 import { Problem } from '~/components/Problem/Problem';
+import { TABS, type Tab } from '~/constants/tabs';
 import {
   useAccountQuery,
   useModelsQuery,
@@ -32,36 +43,28 @@ import { useProjectsQuery } from '~/hooks/queries/projectQueries';
 import { useBoardEvents } from '~/hooks/useBoardEvents';
 import { useDarkMode } from '~/hooks/useDarkMode';
 import { useOfficeEvents } from '~/hooks/useOfficeEvents';
+import { useShortcuts } from '~/hooks/useShortcuts';
 import { useStored } from '~/hooks/useStored';
 import type { Selected } from '~/utils/filterSaid';
 import { isSameFolder } from '~/utils/isSameFolder';
 import type { SetupSelected } from '~/utils/keepSelected';
+import type { JumpRow } from '~/utils/listJumps';
 import { nameFolder } from '~/utils/nameFolder';
-
-const TABS = [
-  { id: 'board', name: 'Board' },
-  { id: 'projects', name: 'Projects' },
-  { id: 'history', name: 'History' },
-  { id: 'usage', name: 'Usage' },
-  { id: 'run', name: 'Run' },
-  { id: 'setup', name: 'Setup' },
-] as const;
-type Tab = (typeof TABS)[number]['id'];
 
 const USUAL_SHARE = 46;
 const USUAL_BOARD_SHARE = 28;
 const MOST_HINTS = 60;
 
-type Side =
-  | { kind: 'project'; path: string }
-  /** The key stays the same when a new chat gets its id. */
-  | { kind: 'chat'; key: number; project: string; chatId: string | null };
+/** The key stays the same when a new chat gets its id. */
+type OpenChat = { key: number; project: string; chatId: string | null };
+type Side = { kind: 'project'; path: string } | ({ kind: 'chat' } & OpenChat);
 
 type View =
   | { kind: 'comms' }
   | { kind: 'chat'; chatId: string }
   | { kind: 'run'; agent: string; chatId: string; ticket: number }
-  | { kind: 'changes'; ticket: number };
+  | { kind: 'changes'; ticket: number }
+  | { kind: 'replay'; ticket: number };
 const COMMS: View = { kind: 'comms' };
 
 export const Office = () => {
@@ -82,13 +85,48 @@ export const Office = () => {
     useStored<number>('office-board-side');
   const [lastProject, setLastProject] = useStored<string>('office-project');
   const [selected, setSelected] = useState<Selected>(null);
+  const [talk, setTalk] = useState<Talk>('comms');
   const [view, setView] = useState<View>(COMMS);
+  const [chat, setChat] = useState<OpenChat | null>(null);
+  const [listed, setListed] = useState(true);
   const [picked, setPicked] = useState<SetupSelected>(null);
   const [routes, setRoutes] = useState<Record<string, string>>({});
-  const [job, setJob] = useState<string | null>(null);
+  const [drawer, setDrawer] = useStored<boolean>('office-drawer');
+  const [job, setJob] = useState<ShownJob>(null);
   const [marked, setMarked] = useState<string | null>(null);
+  const [jumping, setJumping] = useState(false);
+  const hadFocus = useRef<Element | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const chatCount = useRef(0);
+
+  useEffect(
+    () =>
+      window.office.onOpenTicket(({ project, ticket }) => {
+        setTab('board');
+        setLastProject(project);
+        setSelected({ kind: 'ticket', id: ticket });
+        setTalk('comms');
+        setView(COMMS);
+        setPicked(null);
+      }),
+    [setLastProject]
+  );
+
+  const signedOut = account.data?.plan === null;
+  const startJump = () => {
+    hadFocus.current ??= document.activeElement;
+    setJumping(true);
+  };
+  useEffect(() => {
+    if (signedOut) setJumping(false);
+  }, [signedOut]);
+  // Runs after the new tab's own effects, and some of those take the focus.
+  useEffect(() => {
+    if (jumping) return;
+    const had = hadFocus.current;
+    hadFocus.current = null;
+    if (had instanceof HTMLElement) had.focus({ preventScroll: true });
+  }, [jumping]);
 
   const trusted = useMemo(
     () => projects.data?.filter((project) => project.trusted) ?? [],
@@ -98,10 +136,11 @@ export const Office = () => {
     trusted.find(({ path }) => path === lastProject)?.path ?? trusted[0]?.path;
   const tab =
     chosenTab ?? (project || projects.isPending ? 'board' : 'projects');
-  const onStage = tab === 'board' || tab === 'setup' || tab === 'run';
-  const hasChats = tab === 'projects' || tab === 'history';
-  const usual = hasChats ? USUAL_SHARE : USUAL_BOARD_SHARE;
-  const share = (hasChats ? storedShare : storedBoardShare) ?? usual;
+  const hasTalk = tab === 'board' || tab === 'changes';
+  const onStage = hasTalk || tab === 'setup';
+  const onProjects = tab === 'projects';
+  const usual = onProjects ? USUAL_SHARE : USUAL_BOARD_SHARE;
+  const share = (onProjects ? storedShare : storedBoardShare) ?? usual;
 
   const latest = projects.data?.[0]?.path;
   const side: Side | null =
@@ -125,6 +164,25 @@ export const Office = () => {
       now?.kind === 'chat' && now.key === key ? { ...now, chatId } : now
     );
 
+  const showTalk = (next: Talk) => {
+    if (!hasTalk) setTab('board');
+    setTalk(next);
+  };
+  const showView = (next: View) => {
+    setTalk('comms');
+    setView(next);
+  };
+  const readChat = (project: string, chatId: string | null) => {
+    setListed(false);
+    if (chatId && chat?.chatId === chatId) return;
+    chatCount.current += 1;
+    setChat({ key: chatCount.current, project, chatId });
+  };
+  const showJob = (next: ShownJob) => {
+    setJob(next);
+    setDrawer(true);
+  };
+
   const chooseProject = (path: string) => {
     setLastProject(path);
     setSelected(null);
@@ -133,27 +191,60 @@ export const Office = () => {
   };
   const select = (next: Selected) => {
     setSelected(next);
-    setView(COMMS);
+    showView(COMMS);
   };
   const openSetup = (next: SetupSelected) => {
     setPicked(next);
     setTab('setup');
   };
+  const openJump = (row: JumpRow<Tab>) => {
+    setJumping(false);
+    if (row.kind === 'Ticket') {
+      setTab('board');
+      select({ kind: 'ticket', id: row.id });
+      setPicked(null);
+    } else if (row.kind === 'Chat') {
+      readChat(row.project, row.id);
+      showTalk('chats');
+    } else if (row.kind === 'Project') {
+      openProject(row.path);
+      setTab('projects');
+    } else if (row.kind === 'Command') {
+      showJob({ kind: 'job', id: row.id });
+      setTab('board');
+    } else {
+      setTab(row.id);
+    }
+  };
 
-  if (account.data?.plan === null) return <SignIn />;
+  useShortcuts({
+    k: () => !signedOut && startJump(),
+    j: () => {
+      if (signedOut || jumping) return;
+      setDrawer(tab !== 'board' || !drawer);
+      setTab('board');
+    },
+    h: () => {
+      if (signedOut || jumping) return;
+      showTalk(talk === 'comms' ? 'chats' : 'comms');
+    },
+  });
+  if (signedOut) return <SignIn />;
 
-  const shownChat = side?.kind === 'chat' ? side.chatId : null;
-  const chatInView = hasChats
-    ? shownChat
-    : tab === 'board' && view.kind === 'chat'
-      ? view.chatId
-      : null;
+  const inTalk =
+    talk === 'chats'
+      ? !listed && chat?.chatId
+      : view.kind === 'chat' && view.chatId;
+  const inProjects = onProjects && side?.kind === 'chat' && side.chatId;
+  const chatInView = hasTalk ? inTalk : inProjects;
+  const isAsking =
+    openChats.data?.some(({ id, asking }) => asking && id !== chatInView) ??
+    false;
   const marks: Partial<Record<Tab, string | false>> = {
     board: boards.data?.some(({ yours }) => yours > 0) && 'An agent is waiting',
-    projects:
-      openChats.data?.some(({ id, asking }) => asking && id !== chatInView) &&
-      'Claude is waiting',
+    projects: isAsking && 'Claude is waiting',
   };
+  const hasComms = hasTalk && talk === 'comms';
 
   return (
     <div
@@ -162,145 +253,180 @@ export const Office = () => {
       style={{ '--side': `${share}%` } as CSSProperties}
     >
       <div className='board'>
-        <header className='board-head'>
-          <h1>Office of The Agents</h1>
-          {app.data && <small className='version'>{app.data.version}</small>}
-          <nav aria-label='Pages'>
-            {TABS.map(({ id, name }) => (
-              <button
-                key={id}
-                type='button'
-                aria-current={tab === id && 'page'}
-                onClick={() => setTab(id)}
-              >
-                {name}
-                {marks[id] && (
-                  <i className='asks' role='img' aria-label={marks[id]} />
-                )}
-              </button>
-            ))}
-          </nav>
-          {onStage && project && (
-            <BoardTools
-              key={project}
-              project={project}
-              projects={trusted}
-              canPause={tab === 'board'}
-              onProject={chooseProject}
+        <Rail tab={tab} marks={marks} onTab={setTab} />
+        <div className='middle'>
+          <header className='board-head'>
+            <h1>Office of The Agents</h1>
+            {app.data && <small className='version'>{app.data.version}</small>}
+            <button type='button' className='jump-button' onClick={startJump}>
+              Jump to anything
+              <kbd>Ctrl K</kbd>
+            </button>
+            {onStage && project && (
+              <BoardTools
+                key={project}
+                project={project}
+                projects={trusted}
+                canPause={tab === 'board'}
+                onProject={chooseProject}
+              />
+            )}
+          </header>
+          {app.data && <NewVersion {...app.data} />}
+          {account.isError && (
+            <Problem
+              text='Your sign-in could not be checked.'
+              error={account.error}
+              onRetry={account.refetch}
             />
           )}
-        </header>
-        {app.data && <NewVersion {...app.data} />}
-        {account.isError && (
-          <Problem
-            text='Your sign-in could not be checked.'
-            error={account.error}
-            onRetry={account.refetch}
-          />
-        )}
-        {tab === 'board' && project && (
-          <Board
-            key={project}
-            project={project}
-            selected={selected}
-            onSelect={select}
-            onSetup={() => openSetup(null)}
-          />
-        )}
-        {tab === 'setup' && project && (
-          <Setup
-            key={project}
-            project={project}
-            open={routes[project]}
-            selected={picked}
-            onOpen={(route) => setRoutes({ ...routes, [project]: route })}
-            onSelect={setPicked}
-          />
-        )}
-        {tab === 'run' && project && <Jobs selected={job} onSelect={setJob} />}
-        {tab === 'usage' && <Usage marked={marked} />}
-        {onStage && !project && projects.isSuccess && (
-          <div className='no-team'>
-            <Mascot name='claude' pose='sleep' scale={3} />
-            <h2>No projects yet</h2>
-            <p>Agents work in a folder that you trust. Add one first.</p>
-            <div className='buttons'>
-              <button
-                type='button'
-                className='button'
-                onClick={() => setTab('projects')}
-              >
-                Go to Projects
-              </button>
+          {tab === 'board' && project && (
+            <>
+              <Board
+                key={project}
+                project={project}
+                selected={hasComms ? selected : null}
+                onSelect={select}
+                onReplay={(ticket) => showView({ kind: 'replay', ticket })}
+                onSetup={() => openSetup(null)}
+              />
+              <Jobs
+                project={project}
+                isOpen={drawer ?? false}
+                shown={job}
+                onOpen={setDrawer}
+                onShow={showJob}
+              />
+            </>
+          )}
+          {tab === 'changes' && project && (
+            <ProjectChanges key={project} project={project} />
+          )}
+          {tab === 'setup' && project && (
+            <Setup
+              key={project}
+              project={project}
+              open={routes[project]}
+              selected={picked}
+              onOpen={(route) => setRoutes({ ...routes, [project]: route })}
+              onSelect={setPicked}
+            />
+          )}
+          {tab === 'usage' && <Usage marked={marked} />}
+          {onStage && !project && projects.isSuccess && (
+            <div className='no-team'>
+              <Mascot name='claude' pose='sleep' scale={3} />
+              <h2>No projects yet</h2>
+              <p>Agents work in a folder that you trust. Add one first.</p>
+              <div className='buttons'>
+                <button
+                  type='button'
+                  className='button'
+                  onClick={() => setTab('projects')}
+                >
+                  Go to Projects
+                </button>
+              </div>
             </div>
-          </div>
-        )}
-        <Projects
-          hidden={tab !== 'projects'}
-          selected={side?.kind === 'project' ? side.path : side?.project}
-          onOpen={openProject}
-        />
-        <History
-          hidden={tab !== 'history'}
-          selected={shownChat}
-          onOpen={openChat}
-        />
+          )}
+          <Projects
+            hidden={!onProjects}
+            selected={side?.kind === 'project' ? side.path : side?.project}
+            onOpen={openProject}
+          />
+        </div>
       </div>
       <Divider
         share={share}
         usual={usual}
         onMove={(next) => box.current?.style.setProperty('--side', `${next}%`)}
-        onChange={hasChats ? setShare : setBoardShare}
+        onChange={onProjects ? setShare : setBoardShare}
       />
       <main className='side'>
-        {tab === 'board' && project && view.kind === 'comms' && (
-          <Comms
-            key={project}
-            project={project}
-            selected={selected}
-            hints={hints}
-            onSelect={select}
-            onChat={(chatId) => setView({ kind: 'chat', chatId })}
-            onRun={({ agent, chatId }, ticket) =>
-              setView({ kind: 'run', agent, chatId, ticket })
-            }
-            onChanges={(ticket) => setView({ kind: 'changes', ticket })}
-            onEdit={(name) => openSetup({ kind: 'agent', name })}
+        <div className='talk' hidden={!hasTalk}>
+          <TalkTabs talk={talk} isAsking={isAsking} onTalk={setTalk} />
+          <History
+            hidden={talk !== 'chats' || !listed}
+            selected={chat?.chatId ?? null}
+            onOpen={readChat}
           />
-        )}
-        {tab === 'board' && project && view.kind === 'chat' && (
-          <Chat
-            key={view.chatId}
-            project={project}
-            projectName={nameProject(project)}
-            chatId={view.chatId}
-            hints={hints}
-            onStarted={() => {}}
-            onProject={() => {
-              openProject(project);
-              setTab('projects');
-            }}
-            onBack={() => setView(COMMS)}
-          />
-        )}
-        {tab === 'board' && project && view.kind === 'run' && (
-          <RunChat
-            key={view.chatId}
-            project={project}
-            agent={view.agent}
-            chatId={view.chatId}
-            ticket={view.ticket}
-            onBack={() => setView(COMMS)}
-          />
-        )}
-        {tab === 'board' && project && view.kind === 'changes' && (
-          <Changes
-            key={view.ticket}
-            project={project}
-            ticket={view.ticket}
-            onBack={() => setView(COMMS)}
-          />
-        )}
+          {hasTalk && talk === 'chats' && !listed && chat && (
+            <Chat
+              key={chat.key}
+              project={chat.project}
+              projectName={nameProject(chat.project)}
+              chatId={chat.chatId}
+              hints={hints}
+              onStarted={(chatId) =>
+                setChat((now) =>
+                  now?.key === chat.key ? { ...now, chatId } : now
+                )
+              }
+              onNewChat={() => readChat(chat.project, null)}
+              onProject={() => {
+                openProject(chat.project);
+                setTab('projects');
+              }}
+              onList={() => setListed(true)}
+            />
+          )}
+          {hasComms && project && view.kind === 'comms' && (
+            <Comms
+              key={project}
+              project={project}
+              selected={selected}
+              hints={hints}
+              onSelect={select}
+              onChat={(chatId) => setView({ kind: 'chat', chatId })}
+              onRun={({ agent, chatId }, ticket) =>
+                setView({ kind: 'run', agent, chatId, ticket })
+              }
+              onChanges={(ticket) => setView({ kind: 'changes', ticket })}
+              onEdit={(name) => openSetup({ kind: 'agent', name })}
+            />
+          )}
+          {hasComms && project && view.kind === 'chat' && (
+            <Chat
+              key={view.chatId}
+              project={project}
+              projectName={nameProject(project)}
+              chatId={view.chatId}
+              hints={hints}
+              onStarted={() => {}}
+              onProject={() => {
+                openProject(project);
+                setTab('projects');
+              }}
+              onBack={() => setView(COMMS)}
+            />
+          )}
+          {hasComms && project && view.kind === 'run' && (
+            <RunChat
+              key={view.chatId}
+              project={project}
+              agent={view.agent}
+              chatId={view.chatId}
+              ticket={view.ticket}
+              onBack={() => setView(COMMS)}
+            />
+          )}
+          {hasComms && project && view.kind === 'changes' && (
+            <Changes
+              key={view.ticket}
+              project={project}
+              ticket={view.ticket}
+              onBack={() => setView(COMMS)}
+            />
+          )}
+          {hasComms && project && view.kind === 'replay' && (
+            <Replay
+              key={view.ticket}
+              project={project}
+              ticket={view.ticket}
+              onBack={() => setView(COMMS)}
+            />
+          )}
+        </div>
         {tab === 'setup' && project && (
           <SetupSide
             key={project}
@@ -312,11 +438,8 @@ export const Office = () => {
             onDark={setDark}
           />
         )}
-        {tab === 'run' && project && (
-          <JobSide key={project} project={project} onSelect={setJob} />
-        )}
         {tab === 'usage' && <UsageSide marked={marked} onMark={setMarked} />}
-        {hasChats && side?.kind === 'project' && (
+        {onProjects && side?.kind === 'project' && (
           <ProjectDetail
             key={side.path}
             path={side.path}
@@ -324,7 +447,7 @@ export const Office = () => {
             onRemoved={() => setChosen(null)}
           />
         )}
-        {hasChats && side?.kind === 'chat' && (
+        {onProjects && side?.kind === 'chat' && (
           <Chat
             key={side.key}
             project={side.project}
@@ -336,7 +459,7 @@ export const Office = () => {
             onProject={() => openProject(side.project)}
           />
         )}
-        {hasChats && !side && projects.isSuccess && (
+        {onProjects && !side && projects.isSuccess && (
           <div className='nothing'>
             <Mascot name='claude' pose='sleep' scale={3} />
             <h2>No projects yet</h2>
@@ -344,6 +467,14 @@ export const Office = () => {
           </div>
         )}
       </main>
+      {jumping && (
+        <Jump
+          project={project}
+          pages={TABS}
+          onOpen={openJump}
+          onClose={() => setJumping(false)}
+        />
+      )}
     </div>
   );
 };

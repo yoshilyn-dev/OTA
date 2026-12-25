@@ -1,6 +1,6 @@
 import type { FileChangeSchema } from '~shared/board';
 
-const LONGEST = 200_000;
+export const LONGEST = 200_000;
 
 export const readPatches = (diff: string): FileChangeSchema[] =>
   diff.split(/^(?=diff --git )/m).flatMap((part) => {

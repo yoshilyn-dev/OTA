@@ -1,17 +1,15 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
 import { z } from 'zod';
 
 import { isInside } from '../isInside';
+import { listFolders } from '../listFolders';
 
 import type { ScriptFolderSchema } from '~shared/contract';
 
-/** Enough for `shop/client` in a folder that holds all your projects. */
-const DEPTH = 2;
 const MOST_FOLDERS = 40;
-const BORING = /^(\..*|node_modules|dist|out|build|coverage)$/;
 const LOCKS = [
   ['pnpm-lock.yaml', 'pnpm'],
   ['yarn.lock', 'yarn'],
@@ -43,24 +41,10 @@ const findTool = (folder: string, project: string): string => {
     : 'npm';
 };
 
-const listFolders = async (
-  folder: string,
-  depth: number
-): Promise<string[]> => {
-  if (!depth) return [folder];
-  const entries = await readdir(folder, { withFileTypes: true }).catch(
-    () => []
-  );
-  const inside = entries
-    .filter((entry) => entry.isDirectory() && !BORING.test(entry.name))
-    .map(({ name }) => listFolders(join(folder, name), depth - 1));
-  return [folder, ...(await Promise.all(inside)).flat()];
-};
-
 export const findScripts = async (
   project: string
 ): Promise<ScriptFolderSchema[]> => {
-  const folders = await listFolders(project, DEPTH);
+  const folders = await listFolders(project);
   const all = await Promise.all(
     folders.map(async (folder) => {
       const scripts = await readScripts(folder);

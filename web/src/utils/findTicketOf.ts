@@ -1,10 +1,10 @@
-import type { BoardSchema } from '~shared/board';
+import type { LoadedBoard } from './addTickets';
 
-export type BoardTicket = BoardSchema['tickets'][number];
+export type BoardTicket = LoadedBoard['tickets'][number];
 
 export const findTicketOf = (
   agent: string,
-  { tickets }: Pick<BoardSchema, 'tickets'>
+  { tickets }: Pick<LoadedBoard, 'tickets'>
 ): BoardTicket | undefined => {
   const own = tickets.filter((ticket) => ticket.agent === agent);
   return (

@@ -19,7 +19,7 @@ type Props = {
   missing: string[];
 };
 
-const section = (title: string, text: string) =>
+export const section = (title: string, text: string) =>
   text.trim() && `<${title}>\n${text.trim()}\n</${title}>`;
 
 const describeTicket = ({ id, title, brief }: SavedTicket) =>
@@ -85,6 +85,13 @@ const describeFolder = ({ job, copy }: Props) => {
     : 'You work in the user’s own folder. Never commit or push.';
 };
 
+export const introduce = (names: string) =>
+  `You are part of a small team that works on tickets${names && `, together with ${names}`}. An app moves the tickets along: do your own step, then hand over with the structured output. It shows your messages to the user, so write them in short, plain sentences.`;
+
+export const describeMissing = (missing: string[]) =>
+  missing.length > 0 &&
+  `Your copy misses these files of the project, so read them here first:\n${list(missing)}`;
+
 export const writePrompt = (props: Props): string => {
   const { job, ticket, spec, mates, missing } = props;
   const names = mates.map(({ name }) => nameAgent(name)).join(', ');
@@ -93,14 +100,13 @@ export const writePrompt = (props: Props): string => {
     job !== 'spec' && job !== 'split' && Boolean(ticket.brief || spec);
   const isWhole = isOwn && ticket.brief.startsWith(spec);
   return [
-    `You are part of a small team that works on tickets${names && `, together with ${names}`}. An app moves the tickets along: do your own step, then hand over with the structured output. It shows your messages to the user, so write them in short, plain sentences.`,
+    introduce(names),
     describeFolder(props),
     names &&
       'With `send_message` you can tell or ask someone on the team something short while you both work. Answers arrive by themselves, so do not wait for them.',
     describeStep(props),
     describeWays(props),
-    missing.length > 0 &&
-      `Your copy misses these files of the project, so read them here first:\n${list(missing)}`,
+    describeMissing(missing),
     isRequest && section('request', ticket.wish),
     !isRequest && !isWhole && section('spec', spec),
     isOwn && describeTicket(ticket),

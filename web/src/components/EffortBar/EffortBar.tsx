@@ -7,11 +7,17 @@ type Props = {
   value: EffortSchema | null;
   levels: EffortSchema[];
   onChange: (effort: EffortSchema) => void;
+  none?: string;
 };
 
-export const EffortBar = ({ value, levels, onChange }: Props) => {
+export const EffortBar = ({
+  value,
+  levels,
+  onChange,
+  none = 'Up to the model',
+}: Props) => {
   const current = value ? levels.indexOf(value) : -1;
-  const name = value ? EFFORT_TEXT[value].name : 'Up to the model';
+  const name = value ? EFFORT_TEXT[value].name : none;
 
   const choose = (index: number) => {
     const next = levels[Math.max(0, Math.min(levels.length - 1, index))];

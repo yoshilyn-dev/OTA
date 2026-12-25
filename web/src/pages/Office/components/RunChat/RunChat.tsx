@@ -4,7 +4,7 @@ import { Feed } from '../Chat/components/Feed/Feed';
 import { LiveReply } from '../Chat/components/LiveReply/LiveReply';
 
 import { Problem } from '~/components/Problem/Problem';
-import { useBoardQuery } from '~/hooks/queries/boardQueries';
+import { useTicketQuery } from '~/hooks/queries/boardQueries';
 import { useChatQuery } from '~/hooks/queries/chatQueries';
 import { nameAgent } from '~shared/nameAgent';
 
@@ -25,8 +25,7 @@ export const RunChat = ({
   ticket: id,
   onBack,
 }: Props) => {
-  const { data: board } = useBoardQuery(project);
-  const ticket = board?.tickets.find((one) => one.id === id);
+  const { data: ticket } = useTicketQuery(project, id);
   const isWorking =
     ticket?.state === 'working' && ticket.runs.at(-1)?.chatId === chatId;
   const { data: chat, ...read } = useChatQuery(

@@ -136,6 +136,7 @@ describe('createChats', () => {
       history: {
         list: async () => [],
         read,
+        readSaid: vi.fn(),
         findTitle: async () => undefined,
         readUntold: async () => ({ items: untold, last: 'old line' }),
         findEnd: async () => added.length,

@@ -1,6 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 
 import {
@@ -13,6 +12,7 @@ import {
 import { cleanEnv } from './cleanEnv';
 import { createInput } from './createInput';
 import { createProgram } from './createProgram';
+import { findProgram } from './findProgram';
 
 import {
   type CommandSchema,
@@ -21,7 +21,6 @@ import {
   type ModelSchema,
 } from '~shared/contract';
 
-const PROGRAM = '@anthropic-ai/claude-agent-sdk-win32-x64/claude.exe';
 const SIGN_IN_PATIENCE = 5 * 60_000;
 
 type Track = <T extends ChildProcess>(child: T) => T;
@@ -48,7 +47,12 @@ export const createClaude = (track: Track) => {
     const program = createProgram(track);
     const running = query({
       prompt: input.messages,
-      options: { ...base, ...options, spawnClaudeCodeProcess: program.start },
+      options: {
+        ...base,
+        ...options,
+        pathToClaudeCodeExecutable: findProgram(),
+        spawnClaudeCodeProcess: program.start,
+      },
     });
     return {
       query: running,
@@ -83,9 +87,8 @@ export const createClaude = (track: Track) => {
   let signingIn: ChildProcess | undefined;
   const signIn = async () => {
     signingIn?.kill();
-    const file = createRequire(import.meta.url).resolve(PROGRAM);
     const child = track(
-      spawn(file, ['auth', 'login', '--claudeai'], {
+      spawn(findProgram(), ['auth', 'login', '--claudeai'], {
         env,
         stdio: 'ignore',
         windowsHide: true,

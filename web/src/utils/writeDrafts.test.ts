@@ -11,12 +11,13 @@ describe('writeDrafts', () => {
       type: 'image/png',
       data: '',
     } as const;
+    const ticketHow = { model: 'opus', effort: null };
     const drafts = new Map([
-      ['a', { ...EMPTY_DRAFT, text: 'Hello', pictures: [picture] }],
+      ['a', { ...EMPTY_DRAFT, text: 'Hello', ticketHow, pictures: [picture] }],
       ['b', { ...EMPTY_DRAFT, problem: 'No.' }],
     ]);
     expect(readDrafts(writeDrafts(drafts))).toEqual(
-      new Map([['a', { ...EMPTY_DRAFT, text: 'Hello' }]])
+      new Map([['a', { ...EMPTY_DRAFT, text: 'Hello', ticketHow }]])
     );
   });
   it('starts empty when nothing useful was saved', () => {

@@ -21,12 +21,14 @@ import { CLAUDE_FOLDER } from './claude/claudeFolder';
 import { createClaude } from './claude/createClaude';
 import { readTrusted } from './claude/readTrusted';
 import { createCopies } from './copies/createCopies';
+import { createNotices } from './createNotices';
 import { createProcesses } from './createProcesses';
 import { createTheme } from './createTheme';
 import { createTray } from './createTray';
 import { createUpdate } from './createUpdate';
 import { handleRequests } from './handleRequests';
 import { createJobs } from './jobs/createJobs';
+import { createChanges } from './projects/createChanges';
 import { createProjects } from './projects/createProjects';
 import { createTranscriber } from './voice/createTranscriber';
 
@@ -98,7 +100,13 @@ const allowZoomOnly = (window: BrowserWindow) => {
   window.setMenuBarVisibility(false);
 };
 
+// Windows finds the app by this when you click a notification.
+const NOTICES = '{C4195B7F-B630-434C-B5DB-9BD0CDB31C1A}';
 const ICON = join(app.getAppPath(), 'resources/icon.ico');
+// Programs cannot run inside the package, so they are installed beside it.
+const WHISPER = app.isPackaged
+  ? join(process.resourcesPath, 'whisper')
+  : join(app.getAppPath(), 'resources/whisper');
 
 const openWindow = (backgroundColor: string) => {
   const window = new BrowserWindow({
@@ -130,6 +138,8 @@ const openWindow = (backgroundColor: string) => {
 
 const start = async () => {
   app.setAppUserModelId('office');
+  // Without a fixed one, every start leaves a new entry in the registry.
+  app.setToastActivatorCLSID(NOTICES);
   servePage();
   allowMicrophoneOnly();
 
@@ -138,6 +148,15 @@ const start = async () => {
     manifest: join(app.getAppPath(), 'package.json'),
   });
   const theme = await createTheme(join(app.getPath('userData'), 'theme.json'));
+  const notices = await createNotices({
+    file: join(app.getPath('userData'), 'notices.json'),
+    icon: ICON,
+    isInFront: () => window.isDestroyed() || window.isFocused(),
+    onOpen: (ticket) => {
+      show();
+      window.webContents.send('openTicket', ticket);
+    },
+  });
   const window = openWindow(theme.findBackground());
   theme.follow(window);
   allowZoomOnly(window);
@@ -172,8 +191,9 @@ const start = async () => {
     copies,
     findChatEnd: history.findEnd,
     checkFolder: projects.check,
-    emit: (board) => {
+    emit: (board, now, before) => {
       if (!window.isDestroyed()) window.webContents.send('board', board);
+      notices.tell(board.project, now, before);
     },
   });
   const jobs = createJobs({ checkFolder: projects.check, processes });
@@ -182,20 +202,19 @@ const start = async () => {
     const pressing = ['asking', 'working', 'background'] as const;
     return pressing.find((mood) => moods.includes(mood)) ?? 'quiet';
   };
-  const transcribe = createTranscriber(
-    join(app.getAppPath(), 'resources/whisper'),
-    processes.add
-  );
+  const transcribe = createTranscriber(WHISPER, processes.add);
   handleRequests({
     window,
     claude,
     history,
     projects,
+    changes: createChanges(),
     chats,
     asks,
     setup,
     boards,
     jobs,
+    notices,
     findVersion: async () => ({
       version: app.getVersion(),
       next: DEV_PAGE ? null : await findUpdate(),
@@ -246,6 +265,7 @@ const start = async () => {
   app.once('will-quit', async (event) => {
     event.preventDefault();
     const saved = boards.closeAll();
+    notices.closeAll();
     chats.closeAll();
     await Promise.all([saved, processes.closeAll()]);
     app.exit();

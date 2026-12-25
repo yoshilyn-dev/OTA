@@ -120,6 +120,24 @@ describe('checkAction', () => {
     expect(run(command, inFolder)).toContain('Leave `git');
   });
 
+  it.each([
+    'git push',
+    'git commit -m x',
+    'while true; do git push; sleep 30; done',
+    'echo `git push`',
+  ])('checks Monitor like Bash: %s', (command) => {
+    const said = checkAction('Monitor', { command }, place);
+    expect(said).toContain('Leave `git');
+    expect(said).toBe(run(command));
+  });
+
+  it.each([
+    { command: 'tail -f dev.log | grep --line-buffered "ERROR"' },
+    { ws: { url: 'wss://example.com/stream' } },
+  ])('lets Monitor watch %j', (input) => {
+    expect(checkAction('Monitor', input, place)).toBeUndefined();
+  });
+
   it('keeps your packages', () => {
     for (const command of [
       'npm ci',

@@ -1,10 +1,13 @@
-import { type KeyboardEvent, useRef } from 'react';
+import { type KeyboardEvent, useRef, useState } from 'react';
 
 import { Pal } from '../Pal/Pal';
+import { Motion } from '../Stage/components/Motion/Motion';
 import { Stage } from '../Stage/Stage';
 
+import { type BoardView, BoardViews } from './components/BoardViews/BoardViews';
 import { LimitNote } from './components/LimitNote/LimitNote';
 import { NoTeam } from './components/NoTeam/NoTeam';
+import { StepTickets } from './components/StepTickets/StepTickets';
 import { Ticket } from './components/Ticket/Ticket';
 import { useCheer } from './hooks/useCheer';
 import { useMail } from './hooks/useMail';
@@ -20,13 +23,10 @@ import { findAgentOn } from '~/utils/findAgentOn';
 import type { BoardTicket } from '~/utils/findTicketOf';
 import { formatUntil } from '~/utils/formatUntil';
 import { hasTeam } from '~/utils/hasTeam';
-import { listTickets } from '~/utils/listTickets';
 import type { SaidSchema } from '~shared/board';
 import { isResting } from '~shared/isResting';
-import { listBlockers } from '~shared/routes/listBlockers';
-import { listHolders } from '~shared/routes/listHolders';
+import { DONE } from '~shared/steps';
 
-const NO_TICKETS: BoardTicket[] = [];
 const NOTHING_SAID: SaidSchema[] = [];
 const PAL_SCALE = 1;
 
@@ -34,15 +34,25 @@ type Props = {
   project: string;
   selected: Selected;
   onSelect: (selected: Selected) => void;
+  onReplay: (ticket: number) => void;
   onSetup: () => void;
 };
 
-export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
+export const Board = ({
+  project,
+  selected,
+  onSelect,
+  onReplay,
+  onSetup,
+}: Props) => {
   const box = useRef<HTMLElement>(null);
   const { data: board, ...boardQuery } = useBoardQuery(project);
   const { data: setup, ...setupQuery } = useSetupQuery(project);
-  const tickets = board?.tickets ?? NO_TICKETS;
-  const cheering = useCheer(tickets);
+  const [view, setView] = useState<BoardView>('open');
+  const findStep = (wanted: string) =>
+    board?.steps.find(({ id }) => id === wanted);
+  const done = findStep(DONE)?.count;
+  const cheering = useCheer(done);
   useMail(box, board?.said ?? NOTHING_SAID);
 
   const failed = [setupQuery, boardQuery].find(({ isError }) => isError);
@@ -106,13 +116,6 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
       />
     );
   };
-  const listFirst = (ticket: BoardTicket) => [
-    ...listBlockers(ticket, tickets, steps),
-    ...(board.copies ? [] : listHolders(ticket, tickets, steps)),
-  ];
-  const next = tickets.filter(
-    (ticket) => ticket.state === 'waiting' && !listFirst(ticket).length
-  );
   const renderTicket = (ticket: BoardTicket) => {
     const { id, state } = ticket;
     const agent = findAgentOn(ticket, board);
@@ -126,15 +129,30 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
         route={route ? route.name : ''}
         need={need}
         nearLimit={describeNearLimit(ticket, flow)}
-        waitsFor={listFirst(ticket)}
         restsUntil={state === 'waiting' ? restsUntil : ''}
         selected={selected?.kind === 'ticket' && selected.id === id}
         onSelect={selectTicket}
+        onReplay={onReplay}
       >
         {agent && renderPal(agent, id, need !== '')}
       </Ticket>
     );
   };
+  const renderStep = (id: string) => {
+    const step = findStep(id);
+    return (
+      step && (
+        <StepTickets
+          key={id}
+          project={project}
+          step={step}
+          onBoard={board.tickets}
+          renderTicket={renderTicket}
+        />
+      )
+    );
+  };
+  const all = board.steps.reduce((sum, { count }) => sum + count, 0);
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && selected) onSelect(null);
   };
@@ -156,21 +174,35 @@ export const Board = ({ project, selected, onSelect, onSetup }: Props) => {
           project={project}
           limit={limit}
           pauseAt={flow.pauseAt}
-          waiting={next.length}
+          waiting={board.next}
         />
       )}
-      <Stage
-        steps={steps}
-        places={0}
-        lit={(step) =>
-          listTickets(tickets, step, steps).some((ticket) =>
-            findAgentOn(ticket, board)
-          )
-        }
-        renderStep={(step) => (
-          <ul>{listTickets(tickets, step, steps).map(renderTicket)}</ul>
-        )}
+      <BoardViews
+        view={view}
+        counts={{ open: all - (done ?? 0), done: done ?? 0 }}
+        onView={setView}
       />
+      {view === 'open' ? (
+        <Stage
+          steps={steps}
+          places={0}
+          lit={(id) =>
+            findStep(id)?.tickets.some((ticket) =>
+              findAgentOn(ticket, board)
+            ) ?? false
+          }
+          renderTitle={({ id, name }) => (
+            <>
+              {name} <span className='count'>{findStep(id)?.count || ''}</span>
+            </>
+          )}
+          renderStep={renderStep}
+        />
+      ) : (
+        <Motion className='done-view'>
+          {done ? renderStep(DONE) : <p>Nothing is done yet.</p>}
+        </Motion>
+      )}
     </section>
   );
 };

@@ -9,6 +9,8 @@ const SHORT =
   'What you say to whoever goes on with it. One or two short, plain sentences, the way colleagues talk.';
 const LAST =
   'Nobody goes on with it after you, so this is what the user gets: your whole answer, or what you did. Markdown, in plain words, as short as it can be.';
+const WHY =
+  'Why you chose it over the others. One or two short, plain sentences, for the user.';
 
 const messageSchema = z.string().min(1);
 const nextSchema = z.string().optional();
@@ -54,6 +56,9 @@ const commitSchema = z
     'One line for the git history about all of it, such as `feat: add a download button`.'
   );
 
+/** An agent picks from a swarm in place of a step. */
+export type Job = KindSchema | 'pick';
+
 export const RESULTS = {
   spec: z.object({
     title: titleSchema,
@@ -77,15 +82,23 @@ export const RESULTS = {
   }),
   commit: workSchema.extend({ commit: commitSchema }),
   task: workSchema,
-} satisfies Record<KindSchema, z.ZodType>;
+  pick: z.object({
+    ticket: z
+      .number()
+      .int()
+      .describe('The number of the ticket whose work you choose.'),
+    message: messageSchema,
+  }),
+} satisfies Record<Job, z.ZodType>;
 
-export type ResultOf<J extends KindSchema> = z.infer<(typeof RESULTS)[J]>;
+export type ResultOf<J extends Job> = z.infer<(typeof RESULTS)[J]>;
 export type Result = {
   [J in KindSchema]: { job: J; value: ResultOf<J> };
 }[KindSchema];
+export type Picked = { job: 'pick'; value: ResultOf<'pick'> };
 
 /** Claude Code only accepts this older version of the format. */
-export const toOutputFormat = (job: KindSchema, ways: Way[]) => {
+export const toOutputFormat = (job: Job, ways: Way[]) => {
   const hasChoice = ways.length > 1;
   const next = z
     .enum(ways.map(({ key }) => key))
@@ -96,7 +109,7 @@ export const toOutputFormat = (job: KindSchema, ways: Way[]) => {
   });
   const isLast = ways.some(({ to }) => to === DONE);
   const last = hasChoice ? `${SHORT} When nobody goes on: ${LAST}` : LAST;
-  const about = isLast && job !== 'check' ? last : SHORT;
+  const about = job === 'pick' ? WHY : isLast && job !== 'check' ? last : SHORT;
   const schema =
     job === 'split'
       ? RESULTS.split.extend({

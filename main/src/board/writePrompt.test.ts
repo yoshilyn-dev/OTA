@@ -7,12 +7,16 @@ import { writeFollowUp, writePrompt } from './writePrompt';
 const ticket: SavedTicket = {
   id: 12,
   request: 12,
+  swarm: null,
+  picked: false,
   title: 'Download button',
   step: 'doing',
   state: 'working',
   need: null,
   problem: '',
   agent: 'frontend',
+  model: null,
+  effort: null,
   wish: 'Teachers want a file.',
   brief: 'Add the button.',
   checks: [{ text: 'It downloads', state: 'open' }],
@@ -35,6 +39,8 @@ const ticket: SavedTicket = {
   before: '',
   hasActed: false,
   isAllowed: false,
+  changedAt: 0,
+  isPicking: false,
 };
 const way = (to: string, more: Partial<Way> = {}): Way => ({
   ...{ key: to, route: 'feature', to, ask: false, hint: '' },

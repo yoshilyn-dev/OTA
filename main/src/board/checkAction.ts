@@ -18,7 +18,7 @@ type Place = {
 };
 
 const EDITS = ['Edit', 'Write', 'NotebookEdit'];
-const SHELLS = ['Bash', 'PowerShell'];
+const SHELLS = ['Bash', 'PowerShell', 'Monitor'];
 const SPEAKS =
   /^([ef]?grep|rg|findstr|select-string|echo|printf|write-(host|output))$/;
 const BEFORE =

@@ -8,8 +8,16 @@ export const useBoardEvents = () => {
   useEffect(
     () =>
       window.office.onBoard((board) => {
-        client.setQueryData(['board', board.project], board);
+        const { project } = board;
+        client.setQueryData(['board', project], board);
         client.invalidateQueries({ queryKey: ['boards'] });
+        for (const name of ['tickets', 'ticket']) {
+          client.invalidateQueries(
+            { queryKey: [name, project] },
+            // Boards can come faster than the answers, which would never end.
+            { cancelRefetch: false }
+          );
+        }
       }),
     [client]
   );

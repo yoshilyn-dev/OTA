@@ -15,7 +15,6 @@ type Props = {
   project: string;
   steps: StepSchema[];
   ticket: BoardTicket;
-  together: BoardTicket[];
   copies: boolean;
   onAnswered: () => void;
 };
@@ -24,7 +23,6 @@ export const NeedCard = ({
   project,
   steps,
   ticket,
-  together,
   copies,
   onAnswered,
 }: Props) => {
@@ -41,13 +39,19 @@ export const NeedCard = ({
   const since = ticket.runsFrom ? 'since it last stopped' : 'so far';
   const act = (action: 'passTicket' | 'retryTicket') =>
     mutate({ action, ticket: id });
-  const ending = { project, ticket: id, together, copies, onAnswered };
+  const ending = {
+    project,
+    ticket: id,
+    together: ticket.discarded,
+    copies,
+    onAnswered,
+  };
 
   return (
     <fieldset disabled={isPending}>
       {need === 'go' && (
         <>
-          <h3>{askToGo(ticket, together, steps)}</h3>
+          <h3>{askToGo(ticket, ticket.together, steps)}</h3>
           <p>{title}</p>
           {isSpec && brief && <Brief text={brief} />}
           <div className='buttons'>

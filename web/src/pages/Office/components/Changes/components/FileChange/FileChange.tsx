@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 
 import { PixelIcon } from '~/components/PixelIcon/PixelIcon';
 import { countChanges } from '~/utils/countChanges';
@@ -10,9 +10,14 @@ const LONGEST = 1000;
 const MARKS = { same: ' ', gone: '−', new: '+' };
 const KINDS = { new: 'New', changed: 'Changed', gone: 'Gone' };
 
-type Props = { file: FileChangeSchema; isOpen: boolean };
+type Props = {
+  file: FileChangeSchema;
+  isOpen: boolean;
+  /** Stands before the name, outside its button. */
+  children?: ReactNode;
+};
 
-export const FileChange = ({ file, isOpen }: Props) => {
+export const FileChange = ({ file, isOpen, children }: Props) => {
   const { path, kind, patch } = file;
   const [open, setOpen] = useState(isOpen);
   const [most, setMost] = useState(AT_ONCE);
@@ -22,6 +27,7 @@ export const FileChange = ({ file, isOpen }: Props) => {
 
   return (
     <li className='file'>
+      {children}
       <button
         type='button'
         className='file-head'

@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import type { LoadedBoard } from './addTickets';
 import type { BoardTicket } from './findTicketOf';
 import { isWaitingForYou } from './isWaitingForYou';
 
-import type { BoardSchema } from '~shared/board';
-
-const board: Pick<BoardSchema, 'asks' | 'tickets'> = {
+const board: Pick<LoadedBoard, 'asks' | 'tickets'> = {
   tickets: [
     { id: 1, agent: 'translator', state: 'yours' } as BoardTicket,
     { id: 2, agent: 'backend', state: 'working' } as BoardTicket,

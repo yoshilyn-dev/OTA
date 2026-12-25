@@ -29,7 +29,10 @@ type Props = {
   onStarted: (chatId: string) => void;
   onNewChat?: () => void;
   onProject: () => void;
+  /** To the comms it came from. */
   onBack?: () => void;
+  /** To the list it came from. */
+  onList?: () => void;
 };
 
 export const Chat = ({
@@ -41,6 +44,7 @@ export const Chat = ({
   onNewChat,
   onProject,
   onBack,
+  onList,
 }: Props) => {
   const { data: chat, ...read } = useChatQuery(chatId);
   const { data: listed } = useListedChat(chatId);
@@ -110,6 +114,7 @@ export const Chat = ({
         onProject={onProject}
         onNewChat={chatId ? onNewChat : undefined}
         onBack={onBack}
+        onList={onList}
       />
       <Feed key={chat ? 'chat' : 'empty'} items={items} sent={sent}>
         {!chatId && !waiting.length && (

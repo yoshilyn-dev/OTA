@@ -5,13 +5,13 @@ import { Problem } from '~/components/Problem/Problem';
 import { useTicketAction } from '~/hooks/queries/boardQueries';
 import { useFocusBack } from '~/hooks/useFocusBack';
 import { useSteadyClicks } from '~/hooks/useSteadyClicks';
-import type { BoardTicket } from '~/utils/findTicketOf';
 import { joinWords } from '~/utils/joinWords';
+import type { Mate } from '~shared/board';
 
 type Props = {
   project: string;
   ticket: number;
-  together: BoardTicket[];
+  together: Mate[];
   copies: boolean;
   onAnswered: () => void;
   children?: ReactNode;

@@ -4,15 +4,15 @@ import { NeedCard } from '../NeedCard/NeedCard';
 import { Speaker } from '../Speaker/Speaker';
 
 import { useSteadyClicks } from '~/hooks/useSteadyClicks';
+import type { LoadedBoard } from '~/utils/addTickets';
 import { chooseMascot } from '~/utils/chooseMascot';
 import type { Selected } from '~/utils/filterSaid';
-import { listRequest } from '~/utils/listRequest';
-import type { BoardSchema, FlowSchema } from '~shared/board';
+import type { FlowSchema } from '~shared/board';
 import { nameAgent } from '~shared/nameAgent';
 
 type Props = {
   project: string;
-  board: BoardSchema;
+  board: LoadedBoard;
   flow: FlowSchema;
   selected: Selected;
   onChanges: (ticket: number) => void;
@@ -74,7 +74,6 @@ export const Needs = ({
                 <MergeCard
                   project={project}
                   ticket={ticket}
-                  together={listRequest(tickets, ticket.request)}
                   copies={copies}
                   onChanges={onChanges}
                   onAnswered={onAnswered}
@@ -84,7 +83,6 @@ export const Needs = ({
                   project={project}
                   steps={steps}
                   ticket={ticket}
-                  together={listRequest(tickets, ticket.request)}
                   copies={copies}
                   onAnswered={onAnswered}
                 />

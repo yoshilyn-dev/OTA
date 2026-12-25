@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Checks } from '../../../Checks/Checks';
 
 import { describeRounds } from '~/utils/describeRounds';
+import { describeTicketHow } from '~/utils/describeTicketHow';
 import type { BoardTicket } from '~/utils/findTicketOf';
 import { joinWords } from '~/utils/joinWords';
 import { DONE } from '~shared/steps';
@@ -13,10 +14,10 @@ type Props = {
   route: string;
   need: string;
   nearLimit: string;
-  waitsFor: number[];
   restsUntil: string;
   selected: boolean;
   onSelect: (ticket: number) => void;
+  onReplay: (ticket: number) => void;
   children: ReactNode;
 };
 
@@ -25,16 +26,18 @@ export const Ticket = ({
   route,
   need,
   nearLimit,
-  waitsFor,
   restsUntil,
   selected,
   onSelect,
+  onReplay,
   children,
 }: Props) => {
-  const { id, title, step, state, act, checks, rounds, next } = ticket;
+  const { id, title, step, state, act, checks, rounds } = ticket;
+  const { waitsFor, ready } = ticket;
   const done = step === DONE;
   const now = state === 'working' || state === 'yours';
   const back = describeRounds(rounds);
+  const how = describeTicketHow(ticket);
 
   return (
     <li className='slot'>
@@ -49,6 +52,7 @@ export const Ticket = ({
         <b>{id}</b>
         {route && <span className='ticket-route'>{route}</span>}
         <strong>{title}</strong>
+        {how && <span className='ticket-how'>{how}</span>}
         {act && state === 'working' && !need && <code>{act}</code>}
         {!done && back && <span className='ticket-note'>{back}</span>}
         {waitsFor.length > 0 && (
@@ -57,17 +61,21 @@ export const Ticket = ({
         {restsUntil && !waitsFor.length && (
           <span className='ticket-note'>{`Waits until ${restsUntil}`}</span>
         )}
-        {state === 'ready' && (
-          <span className='ticket-note'>
-            {next === DONE
-              ? 'Ready. Waits for the others.'
-              : 'Goes on with your yes.'}
-          </span>
-        )}
+        {ready && <span className='ticket-note'>{ready}</span>}
         {!done && nearLimit && <span className='ticket-note'>{nearLimit}</span>}
         {!done && checks.length > 0 && <Checks checks={checks} />}
         {need && <span className='need'>{need}</span>}
       </button>
+      {done && (
+        <button
+          type='button'
+          className='replay-ticket'
+          aria-label={`Replay ticket ${id}`}
+          onClick={() => onReplay(id)}
+        >
+          Replay
+        </button>
+      )}
     </li>
   );
 };

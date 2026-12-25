@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import type { LoadedBoard } from './addTickets';
 import { CLAUDE, findReceiver } from './findReceiver';
 import type { BoardTicket } from './findTicketOf';
 
-import type { BlockSchema, BoardSchema } from '~shared/board';
+import type { BlockSchema } from '~shared/board';
 import { addBlock } from '~shared/routes/addBlock';
 import { draftRoute } from '~shared/routes/draftRoute';
 import { USUAL_STEPS as steps } from '~shared/steps';
@@ -21,7 +22,7 @@ const backend = { agent: 'backend', step: 'doing' };
 const flow = build(backend, { agent: 'translator', step: 'spec' });
 const board = (
   ...tickets: Partial<BoardTicket>[]
-): Pick<BoardSchema, 'asks' | 'tickets'> => ({
+): Pick<LoadedBoard, 'asks' | 'tickets'> => ({
   tickets: tickets as BoardTicket[],
   asks: [],
 });

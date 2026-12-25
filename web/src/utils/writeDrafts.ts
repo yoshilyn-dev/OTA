@@ -5,5 +5,8 @@ export const writeDrafts = (drafts: Map<string, Draft>): string =>
   JSON.stringify(
     [...drafts]
       .filter(([key, draft]) => isWorthKeeping(key, { ...draft, pictures: [] }))
-      .map(([key, { text, how, plan }]) => [key, { text, how, plan }])
+      .map(([key, { text, how, ticketHow, plan }]) => [
+        key,
+        { text, how, ticketHow, plan },
+      ])
   );

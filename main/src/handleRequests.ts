@@ -10,8 +10,11 @@ import type { createChats } from './chats/createChats';
 import type { createHistory } from './chats/createHistory';
 import { CLAUDE_FOLDER } from './claude/claudeFolder';
 import type { createClaude } from './claude/createClaude';
+import type { createNotices } from './createNotices';
 import type { createJobs } from './jobs/createJobs';
+import type { createChanges } from './projects/createChanges';
 import type { createProjects } from './projects/createProjects';
+import { findRepos } from './projects/findRepos';
 import { createUsage } from './usage/createUsage';
 import type { createTranscriber } from './voice/createTranscriber';
 
@@ -35,11 +38,13 @@ type Props = {
   claude: ReturnType<typeof createClaude>;
   history: ReturnType<typeof createHistory>;
   projects: ReturnType<typeof createProjects>;
+  changes: ReturnType<typeof createChanges>;
   chats: ReturnType<typeof createChats>;
   asks: ReturnType<typeof createAsks>;
   setup: ReturnType<typeof createSetup>;
   boards: ReturnType<typeof createBoards>;
   jobs: ReturnType<typeof createJobs>;
+  notices: Awaited<ReturnType<typeof createNotices>>;
   transcribe: ReturnType<typeof createTranscriber>;
   findVersion: () => Promise<VersionSchema>;
   restart: () => Promise<void>;
@@ -58,7 +63,7 @@ const nothing = async (work: unknown) => {
 
 export const handleRequests = (props: Props) => {
   const { window, claude, history, projects, chats, transcribe } = props;
-  const { asks, setup, boards, jobs } = props;
+  const { changes, asks, setup, boards, jobs, notices } = props;
   const setUp = async (project: string, work: () => Promise<unknown>) => {
     await projects.check(project);
     await work();
@@ -88,6 +93,23 @@ export const handleRequests = (props: Props) => {
     projectDetail: ({ path }) => projects.detail(path),
     trustProject: ({ path }) => nothing(projects.trust(path)),
 
+    listRepos: async ({ project }) => {
+      await projects.check(project);
+      return findRepos(project);
+    },
+    projectChanges: async ({ project }) => {
+      await projects.check(project);
+      return changes.list(project);
+    },
+    commitProject: async (work) => {
+      await projects.check(work.project);
+      return changes.commit(work);
+    },
+    pushProject: async ({ project }) => {
+      await projects.check(project);
+      return changes.push(project);
+    },
+
     listChats: async () => {
       const all = await history.list();
       return all.filter(
@@ -96,6 +118,9 @@ export const handleRequests = (props: Props) => {
     },
     openChats: chats.listOpen,
     readChat: ({ chatId }) => chats.read(chatId),
+    readReplay: async ({ chatIds }) => ({
+      chats: await Promise.all(chatIds.map(history.readSaid)),
+    }),
     startChat: chats.start,
     sendMessage: (message) => nothing(chats.send(message)),
     setChatModel: ({ chatId, ...how }) => nothing(chats.setHow(chatId, how)),
@@ -121,9 +146,12 @@ export const handleRequests = (props: Props) => {
 
     listBoards: boards.list,
     readBoard: ({ project }) => boards.read(project),
+    listTickets: boards.listTickets,
+    readTicket: boards.readTicket,
     pauseBoard: (choice) => nothing(boards.pause(choice)),
     continueBoard: ({ project }) => nothing(boards.goPast(project)),
     createTicket: boards.create,
+    startSwarm: boards.startSwarm,
     messageTicket: (message) => nothing(boards.message(message)),
     passTicket: (ticket) => nothing(boards.pass(ticket)),
     retryTicket: (ticket) => nothing(boards.retry(ticket)),
@@ -140,6 +168,9 @@ export const handleRequests = (props: Props) => {
     readOutput: ({ id }) => jobs.read(id),
 
     usage: () => readUsage(),
+
+    notices: () => ({ on: notices.isOn() }),
+    setNotices: ({ on }) => nothing(notices.turn(on)),
 
     transcribe: async ({ audio, hints }) => ({
       text: await transcribe(audio, hints),

@@ -14,7 +14,7 @@ const MARK = {
 
 type Props = {
   jobs: JobSchema[];
-  selected: string;
+  selected: string | null;
   onSelect: (id: string) => void;
 };
 

@@ -26,6 +26,16 @@ describe('savedBoardSchema', () => {
     const planned = { step: 'todo', state: 'ready', builder: 'frontend' };
     expect(read(planned)).toMatchObject({ home: null, next: 'doing/frontend' });
   });
+  it('leaves the model and effort to the agents on older tickets', () => {
+    const own = { model: null, effort: null };
+    expect(read({ builder: 'backend' })).toMatchObject(own);
+    expect(read({})).toMatchObject(own);
+  });
+  it('takes an older ticket as changed when it came to its step', () => {
+    expect(read({ at: 5 })?.changedAt).toBe(5);
+    expect(read({ at: 5, builder: 'backend' })?.changedAt).toBe(5);
+    expect(read({ at: 5, changedAt: 9 })?.changedAt).toBe(9);
+  });
   it('leaves newer tickets as they are', () => {
     const now = { home: 'fix/ann', next: 'check/bob', route: 'quick' };
     expect(read(now)).toMatchObject(now);

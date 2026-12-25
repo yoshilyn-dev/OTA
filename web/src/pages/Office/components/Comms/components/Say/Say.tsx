@@ -7,20 +7,25 @@ import {
 } from 'react';
 
 import { useDraft } from '../../../Chat/hooks/useDraft';
+import { AskSwarm } from '../AskSwarm/AskSwarm';
+import { HowPicker } from '../HowPicker/HowPicker';
 
 import { MascotPicture } from '~/components/MascotPicture/MascotPicture';
 import { MicButton } from '~/components/MicButton/MicButton';
 import { Picker } from '~/components/Picker/Picker';
 import { Problem } from '~/components/Problem/Problem';
+import { SWARM_NEEDS_GIT } from '~/constants/swarm';
 import { useModelsQuery } from '~/hooks/queries/accountQueries';
 import {
   useCreateTicket,
   useMessageTicket,
+  useStartSwarm,
 } from '~/hooks/queries/boardQueries';
 import { useStartChat } from '~/hooks/queries/chatQueries';
 import { useHoldToTalk } from '~/hooks/useHoldToTalk';
 import { useSpeech } from '~/hooks/useSpeech';
 import { useStored } from '~/hooks/useStored';
+import type { LoadedBoard } from '~/utils/addTickets';
 import { chooseMascot } from '~/utils/chooseMascot';
 import { chooseRequest } from '~/utils/chooseRequest';
 import { explainError } from '~/utils/explainError';
@@ -28,19 +33,21 @@ import type { Selected } from '~/utils/filterSaid';
 import { CLAUDE, findReceiver } from '~/utils/findReceiver';
 import { findTicketOf } from '~/utils/findTicketOf';
 import { fitHow } from '~/utils/fitHow';
+import { fitTicketHow } from '~/utils/fitTicketHow';
 import { howOfAgent } from '~/utils/howOfAgent';
 import { isWaitingForYou } from '~/utils/isWaitingForYou';
 import { listChoices } from '~/utils/listChoices';
 import { listCrew } from '~/utils/listCrew';
 import { putBack } from '~/utils/putBack';
 import { EMPTY_DRAFT } from '~/utils/readDrafts';
-import type { BoardSchema, SetupSchema } from '~shared/board';
+import { readSwarm } from '~/utils/readSwarm';
+import type { SetupSchema } from '~shared/board';
 import type { HowSchema } from '~shared/contract';
 import { nameAgent } from '~shared/nameAgent';
 
 type Props = {
   project: string;
-  board: BoardSchema;
+  board: LoadedBoard;
   setup: SetupSchema;
   selected: Selected;
   hints: string[];
@@ -77,12 +84,20 @@ export const Say = ({
   const choices = request.kind === 'ticket' ? listChoices(flow) : [];
   const choice = choices.find(({ value }) => value === way) ?? choices[0];
   const starts = choice?.starts ?? [to];
+  const swarm = request.kind === 'ticket' ? readSwarm(text) : null;
+  const maySwarm = swarm?.problem === '' && board.copies;
+  const [asking, setAsking] = useState(false);
+  if (asking && !maySwarm) setAsking(false);
 
   const models = useModelsQuery();
   const [lastHow] = useStored<HowSchema>('office-how');
+  const ticketHow = models.data
+    ? fitTicketHow(draft.ticketHow, models.data.models)
+    : draft.ticketHow;
   const createTicket = useCreateTicket();
   const messageTicket = useMessageTicket();
   const startChat = useStartChat();
+  const startSwarm = useStartSwarm();
 
   const write = (next: string) => {
     change({ text: next, problem: EMPTY_DRAFT.problem });
@@ -105,7 +120,13 @@ export const Say = ({
   const sendAs = async (words: string) => {
     if (request.kind === 'ticket') {
       const { route, agent } = choice ?? {};
-      await createTicket.mutateAsync({ project, text: words, route, agent });
+      await createTicket.mutateAsync({
+        project,
+        text: words,
+        route,
+        agent,
+        ...ticketHow,
+      });
       setWay(null);
     } else if (request.kind === 'message') {
       const { ticket } = request;
@@ -125,11 +146,37 @@ export const Say = ({
     }
   };
 
+  const confirmSwarm = async () => {
+    if (!swarm) return;
+    const { route, agent } = choice ?? {};
+    try {
+      await startSwarm.mutateAsync({
+        project,
+        agents: swarm.agents,
+        text: swarm.text,
+        route,
+        agent,
+        ...ticketHow,
+      });
+      change((now) => (now.text === text ? EMPTY_DRAFT : {}));
+      setWay(null);
+    } catch (error) {
+      change({ problem: explainError(error) });
+    }
+    setAsking(false);
+    input.current?.focus();
+  };
+
   const needsModel = request.kind === 'chat' && !models.data;
   const canSend = text.trim() !== '' && speech.state === 'off' && !needsModel;
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!canSend) return;
+    if (swarm) {
+      change({ problem: board.copies ? swarm.problem : SWARM_NEEDS_GIT });
+      setAsking(maySwarm);
+      return;
+    }
     const words = text.trim();
     change(EMPTY_DRAFT);
     try {
@@ -138,13 +185,14 @@ export const Say = ({
       setPicked({ to, turn });
       change((now) => ({
         ...putBack({ text: words, pictures: [] }, now),
+        ticketHow,
         problem: explainError(error),
       }));
     }
   };
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === 'Escape' && selected) onShowAll();
+    if (event.key === 'Escape' && selected && !asking) onShowAll();
     if (event.key !== 'Enter' || event.shiftKey) return;
     event.preventDefault();
     submit();
@@ -183,7 +231,7 @@ export const Say = ({
 
   return (
     <div className='composer-area say'>
-      {needsModel && models.isError && (
+      {request.kind !== 'message' && models.isError && (
         <Problem
           text='The models could not be loaded.'
           error={models.error}
@@ -191,6 +239,17 @@ export const Say = ({
         />
       )}
       {(problem || speech.error) && <Problem text={problem || speech.error} />}
+      {asking && swarm && (
+        <AskSwarm
+          agents={swarm.agents}
+          isPending={startSwarm.isPending}
+          onNo={() => {
+            setAsking(false);
+            input.current?.focus();
+          }}
+          onStart={confirmSwarm}
+        />
+      )}
       <form className='composer' onSubmit={submit}>
         <div className='say-to'>
           <span aria-hidden='true'>To</span>
@@ -230,12 +289,20 @@ export const Say = ({
           aria-label='Message'
           placeholder={listening ? 'Say what you need' : placeholder}
           value={text}
-          readOnly={speech.state !== 'off'}
+          readOnly={speech.state !== 'off' || startSwarm.isPending}
           onChange={(event) => write(event.target.value)}
           onKeyDown={handleKeyDown}
         />
         <div className='composer-row'>
-          <div />
+          <div>
+            {request.kind === 'ticket' && (
+              <HowPicker
+                how={ticketHow}
+                models={models.data?.models ?? []}
+                onChange={(ticketHow) => change({ ticketHow })}
+              />
+            )}
+          </div>
           <div>
             <MicButton
               listening={listening}

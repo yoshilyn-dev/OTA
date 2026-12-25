@@ -1,15 +1,15 @@
+import type { LoadedBoard } from './addTickets';
 import { findTicketOf } from './findTicketOf';
 import { isWaitingForYou } from './isWaitingForYou';
 
 import type { Pose } from '~/constants/mascots';
-import type { BoardSchema } from '~shared/board';
 import { isResting } from '~shared/isResting';
 
 const AWAKE_FOR = 60_000;
 
 export const chooseAgentPose = (
   agent: string,
-  board: Omit<BoardSchema, 'project'>,
+  board: Pick<LoadedBoard, 'tickets' | 'asks' | 'said' | 'paused' | 'limit'>,
   now: number
 ): Extract<Pose, 'ask' | 'work' | 'idle' | 'sleep'> => {
   if (isWaitingForYou(agent, board)) return 'ask';

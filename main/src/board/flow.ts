@@ -9,6 +9,7 @@ import type { Result } from './results';
 import type { SavedBoard, SavedTicket } from './savedBoard';
 
 import type { SaidSchema, TicketSchema } from '~shared/board';
+import type { RequestPayload } from '~shared/contract';
 import { nameAgent } from '~shared/nameAgent';
 import { findKind } from '~shared/routes/findKind';
 import { isInFolder, listBlockers } from '~shared/routes/listBlockers';
@@ -43,12 +44,18 @@ const get = ({ tickets }: Work, id: number) => {
   throw new Error('This ticket is no longer on the board.');
 };
 
-const change = (work: Work, ...changed: SavedTicket[]): Work => ({
+export const change = (work: Work, ...changed: SavedTicket[]): Work => ({
   ...work,
   tickets: work.tickets.map(
     (ticket) => changed.find(({ id }) => id === ticket.id) ?? ticket
   ),
 });
+
+/** One of a swarm, unless it was picked: it only builds, and then waits. */
+export const isEntry = ({
+  swarm,
+  picked,
+}: Pick<TicketSchema, 'swarm' | 'picked'>) => swarm !== null && !picked;
 
 export const addNote = ({ note }: SavedTicket, text: string) =>
   [note, text].filter(Boolean).join('\n\n');
@@ -66,7 +73,8 @@ const goTo = (
   to: string,
   isAllowed = false
 ): SavedTicket => {
-  const free = { ...ticket, need: null, problem: '', isAllowed };
+  const calm = { need: null, problem: '', isPicking: false };
+  const free = { ...ticket, ...calm, isAllowed };
   if (to === DONE) return { ...free, state: 'ready', next: DONE };
   const { step, agent } = readBlockId(to);
   return {
@@ -137,11 +145,60 @@ export const finish = (work: Work, request: number): Work => ({
   ),
 });
 
+/** One that nobody has worked on yet. */
+export const newTicket = (
+  id: number,
+  wish: string,
+  part: Partial<SavedTicket> & Pick<SavedTicket, 'route' | 'step'>
+): SavedTicket => {
+  const line = wish.replace(/\s+/g, ' ').trim();
+  const now = Date.now();
+  return {
+    id,
+    request: id,
+    swarm: null,
+    picked: false,
+    title: line.length > 60 ? `${line.slice(0, 59).trim()}…` : line,
+    state: 'waiting',
+    need: null,
+    next: null,
+    home: null,
+    problem: '',
+    agent: null,
+    model: null,
+    effort: null,
+    wish,
+    brief: '',
+    checks: [],
+    rounds: 0,
+    runCount: 0,
+    runsFrom: 0,
+    tokens: 0,
+    tokensFrom: 0,
+    after: [],
+    files: [],
+    runs: [],
+    at: now,
+    changedAt: now,
+    note: '',
+    cut: null,
+    sent: {},
+    isBack: false,
+    before: '',
+    hasActed: false,
+    isAllowed: false,
+    isPicking: false,
+    ...part,
+  };
+};
+
+type Choice = Omit<RequestPayload<'createTicket'>, 'project' | 'text'>;
+
 export const addRequest = (
   flow: Rules,
   work: Work,
   wish: string,
-  { route: wanted, agent: who }: { route?: string; agent?: string } = {}
+  { route: wanted, agent: who, model, effort }: Choice = {}
 ): Work => {
   const usable = listUsable(flow);
   const asked = flow.routes.find(({ id }) => id === wanted);
@@ -169,40 +226,15 @@ export const addRequest = (
     starts.length === 1 &&
     findKind(flow.steps, step) === 'spec';
   const id = work.nextId;
-  const line = wish.replace(/\s+/g, ' ').trim();
-  const ticket: SavedTicket = {
-    id,
-    request: id,
-    title: line.length > 60 ? `${line.slice(0, 59).trim()}…` : line,
+  const ticket = newTicket(id, wish, {
     route: isOpen ? '' : route.id,
     step,
-    state: 'waiting',
-    need: null,
-    next: null,
-    home: null,
-    problem: '',
     agent: who ?? (starts.length > 1 ? null : agent),
-    wish,
-    brief: '',
-    checks: [],
-    rounds: 0,
-    runCount: 0,
-    runsFrom: 0,
-    tokens: 0,
-    tokensFrom: 0,
-    after: [],
-    files: [],
-    runs: [],
-    at: Date.now(),
-    note: '',
-    cut: null,
-    sent: {},
-    isBack: false,
-    before: '',
-    hasActed: false,
+    model: model ?? null,
+    effort: effort ?? null,
     // Who starts is on your screen while you write, unless an agent picks.
     isAllowed: !isOpen && isCommit(flow, starts[0]?.to ?? ''),
-  };
+  });
   return { ...work, nextId: id + 1, tickets: [...work.tickets, ticket] };
 };
 
@@ -242,6 +274,9 @@ const sendBackFrom = (
   const problem = `“${again.text}” failed twice in a row. ${message}`;
   return { ...yours, ...back, need: 'limit', problem, next };
 };
+
+const toOpen = (checks: string[]) =>
+  checks.map((text) => ({ text, state: 'open' as const }));
 
 export const takeResult = (
   flow: Rules,
@@ -297,15 +332,20 @@ export const takeResult = (
   const first = choose();
   if (!first) {
     const problem = 'No wire leads on from here any more. Draw one in Setup.';
-    return end(stop('stuck', problem), [say('you', problem)]);
+    const stopped = stop('stuck', problem);
+    const said = [say('you', problem)];
+    if (result.job !== 'spec') return end(stopped, said);
+    const { title, spec, checks } = result.value;
+    const requests = { ...before.requests, [request]: { spec, commit: '' } };
+    const kept = { ...stopped, title, brief: spec, checks: toOpen(checks) };
+    return end(kept, said, { requests });
   }
 
   if (result.job === 'spec') {
     const { title, spec, checks, message, next: key } = result.value;
-    const texts = checks.map((text) => ({ text, state: 'open' as const }));
     const next = leave(
       flow,
-      { ...ticket, title, brief: spec, checks: texts },
+      { ...ticket, title, brief: spec, checks: toOpen(checks) },
       choose(key) ?? first
     );
     const requests = { ...before.requests, [request]: { spec, commit: '' } };
@@ -318,9 +358,7 @@ export const takeResult = (
     const chosen = parts.map((part) => choose(part.next) ?? first);
     const asks = chosen.some(({ ask }) => ask);
     const made = parts.map((part, i): SavedTicket => {
-      const texts = part.checks.length
-        ? part.checks.map((text) => ({ text, state: 'open' as const }))
-        : ticket.checks;
+      const texts = part.checks.length ? toOpen(part.checks) : ticket.checks;
       const way = chosen[i] ?? first;
       const next = leave(
         flow,
@@ -495,7 +533,10 @@ export const passOn = (
   const ticket = get(work, id);
   const note = [late, ticket.note].filter(Boolean).join('\n\n');
   const told = { ...ticket, note };
-  if (!isOver(ticket) && ticket.step !== DONE) return change(work, told);
+  const isBuilt = isEntry(ticket) && ticket.state === 'ready';
+  if (!isOver(ticket) && !isBuilt && ticket.step !== DONE) {
+    return change(work, told);
+  }
   return settle(change(work, goHome(told)), ticket.request, copies);
 };
 
@@ -523,6 +564,13 @@ export const tell = (
   const { need, state, step, problem, home, next } = ticket;
   if (step === DONE) {
     throw new Error('This ticket is done. Send it as a new request.');
+  }
+  const picked = before.tickets.find(
+    (each) => each.picked && each.swarm === ticket.swarm
+  );
+  if (picked && isEntry(ticket)) {
+    const why = `${picked.id} was picked. Say it there if something should change.`;
+    throw new Error(why);
   }
   if (state === 'ready' && next !== DONE) {
     const { request } = ticket;
@@ -591,7 +639,7 @@ export const moveOn = (flow: Rules, work: Work, copies: boolean): Work =>
   work.tickets
     .filter(({ state }) => state === 'waiting')
     .reduce((before, saved) => {
-      const old = skipEmpty(flow, saved);
+      const old = isEntry(saved) ? saved : skipEmpty(flow, saved);
       if (old.state !== 'waiting') {
         return settle(change(before, old), old.request, copies);
       }

@@ -3,9 +3,10 @@
 .board,
 .sign-in,
 .menu,
+.jump,
 .you,
 .source,
-.change .new {
+:not(.file) > .change > .new {
   --ink: #0e0e0e;
   --ink-hover: #3a3a38;
   --board: #0b0b0b;
@@ -19,12 +20,16 @@
   --on-quiet: #a8a8a3;
 }
 :root {
+  --added: #17672f;
+  --removed: #ab2323;
   --menu: #2b2b2b;
   --menu-active: #3a3a3a;
   --sans: "Geist Variable", system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, Consolas, monospace;
 }
-:root[data-theme="dark"] {
+/* The board is always dark, and these stand on it. */
+:root[data-theme="dark"],
+.board :is(.project-changes, .job-side) {
   color-scheme: dark;
   --ink: #f2f2ef;
   --ink-hover: #cfcfca;
@@ -36,6 +41,8 @@
   --soft-hover: #3a3a39;
   --edge: #5c5c5a;
   --on: #0e0e0e;
+  --added: #7ed492;
+  --removed: #f59d95;
   --menu: #3a3a39;
   --menu-active: #4a4a49;
 }
@@ -121,6 +128,10 @@ canvas,
 .you ::selection {
   background: var(--on);
   color: var(--ink);
+}
+.board :is(.project-changes, .job-side) ::selection {
+  background: var(--ink);
+  color: var(--on);
 }
 :focus-visible {
   outline: 2px solid currentColor;

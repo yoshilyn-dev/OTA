@@ -1,45 +1,78 @@
-section:where(.jobs, .no-team) {
-  outline: 0;
-}
 .jobs {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  padding: 6px 14px 14px;
-}
-.job-tabs {
-  position: relative;
+  --bar: 46px;
   display: flex;
   flex: none;
-  gap: 2px;
-  /* The open tab covers the edge of the panel, so the two are one. */
-  margin: 0 12px -1px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-direction: column;
+  height: var(--bar);
+  border-top: 1px solid #2a2a2a;
+  outline: 0;
+  background: #161616;
 }
-.job-tabs button {
+.jobs.open {
+  height: 46%;
+}
+.job-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: calc(var(--bar) - 1px);
+  padding: 0 14px;
+}
+.job-bar button {
   display: flex;
   flex: none;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px 9px;
-  border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: 8px 8px 0 0;
+  padding: 6px 11px;
+  border-radius: 8px;
   color: var(--on-quiet);
   font-size: 14px;
   line-height: 20px;
+  white-space: nowrap;
   outline-offset: -3px;
 }
-.job-tabs button:hover {
+.job-bar button:hover {
   color: var(--on);
 }
-.job-tabs [aria-current],
-.job-tabs [aria-current]:hover {
-  border-color: #333;
-  background: #161616;
+.job-bar .job-toggle {
   color: var(--on);
+  font-weight: 600;
+}
+.job-bar [aria-current="true"],
+.job-bar [aria-current="true"]:hover {
+  background: #2a2a2a;
+  color: var(--on);
+}
+.job-bar svg {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.job-toggle svg {
+  transition: transform 0.2s;
+}
+.open .job-toggle svg {
+  transform: rotate(180deg);
+}
+.job-bar kbd {
+  flex: none;
+  margin-left: auto;
+  padding: 4px 8px;
+  border-radius: 99px;
+  background: #2a2a2a;
+  color: var(--on-quiet);
+  font: 500 12.5px / 1.3 var(--sans);
+}
+.job-tabs {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .job-tabs :where(b, small) {
   max-width: 160px;
@@ -54,14 +87,6 @@ section:where(.jobs, .no-team) {
   color: var(--on-quiet);
   font-size: 13px;
 }
-.job-tabs svg {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-}
 .job-tabs .running {
   fill: currentColor;
   stroke: none;
@@ -72,10 +97,12 @@ section:where(.jobs, .no-team) {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  border: 1px solid #333;
-  border-radius: 12px;
-  background: #161616;
-  overflow: hidden;
+}
+.jobs > .problem {
+  padding: 4px 26px 10px;
+}
+.job-panel > .problem {
+  padding: 0 26px 8px;
 }
 .job-panel > header {
   display: flex;
@@ -89,26 +116,26 @@ section:where(.jobs, .no-team) {
   flex: 1 1 240px;
   min-width: 0;
 }
-.jobs :where(header code) {
+.job-panel :where(header code) {
   display: block;
   overflow: hidden;
   font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.jobs :where(header p) {
+.job-panel :where(header p) {
   margin-top: 2px;
   color: var(--on-quiet);
   font-size: 14px;
 }
-.jobs :where(.button:not(.line)) {
+.job-panel :where(.button:not(.line)) {
   background: var(--on);
   color: var(--ink);
 }
-.jobs :where(.button:not(.line)):hover {
+.job-panel :where(.button:not(.line)):hover {
   background: #fff;
 }
-.jobs :where(.button:disabled, .button:disabled:hover) {
+.job-panel :where(.button:disabled, .button:disabled:hover) {
   background: #303030;
   color: var(--on-quiet);
 }
@@ -145,6 +172,30 @@ section:where(.jobs, .no-team) {
   text-underline-offset: 3px;
 }
 
+.job-side {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-content: start;
+  gap: 0 34px;
+  min-height: 0;
+  padding: 8px 26px 20px;
+  overflow-y: auto;
+  scrollbar-color: var(--edge) transparent;
+  scrollbar-width: thin;
+}
+.job-side > div > :first-child {
+  margin-top: 0;
+}
+.job-side h3 {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14.5px;
+}
+.job-side small {
+  color: var(--quiet);
+}
 .job-side label {
   display: block;
   margin-bottom: 6px;
@@ -196,16 +247,42 @@ section:where(.jobs, .no-team) {
   font-size: 14px;
 }
 .job-side .note {
-  margin-top: 22px;
+  margin-top: 16px;
   font-size: 13.5px;
 }
 @container (max-width: 960px) {
-  .jobs {
-    padding: 4px 8px 10px;
+  .job-bar {
+    padding: 0 8px;
+  }
+}
+@container (max-width: 640px) {
+  .job-side {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding: 6px 18px 18px;
+  }
+  .job-bar kbd {
+    display: none;
+  }
+}
+/* On a small screen it lies over the board, which keeps its own height. */
+@media (max-width: 1000px) {
+  .jobs.open {
+    position: absolute;
+    z-index: 6;
+    inset: auto 0 0;
+    height: 60%;
+    box-shadow: 0 -20px 50px #000;
+  }
+  .middle:has(> .jobs.open) {
+    padding-bottom: 46px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .job-tabs .running {
     animation: none;
+  }
+  .job-toggle svg {
+    transition: none;
   }
 }

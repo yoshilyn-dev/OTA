@@ -8,8 +8,10 @@ import { Needs } from './components/Needs/Needs';
 import { Say } from './components/Say/Say';
 import { TicketHead } from './components/TicketHead/TicketHead';
 
-import { useBoardQuery } from '~/hooks/queries/boardQueries';
+import { Problem } from '~/components/Problem/Problem';
+import { useBoardQuery, useTicketQuery } from '~/hooks/queries/boardQueries';
 import { useSetupQuery } from '~/hooks/queries/setupQueries';
+import { addOpenTicket } from '~/utils/addOpenTicket';
 import { chooseAgentPose } from '~/utils/chooseAgentPose';
 import { chooseMascot } from '~/utils/chooseMascot';
 import { filterSaid, type Selected } from '~/utils/filterSaid';
@@ -44,14 +46,17 @@ export const Comms = ({
   onChanges,
   onEdit,
 }: Props) => {
-  const { data: board } = useBoardQuery(project);
+  const { data: loaded } = useBoardQuery(project);
+  const { data: ticket, ...opened } = useTicketQuery(
+    project,
+    chosen?.kind === 'ticket' ? chosen.id : undefined
+  );
+  const board = loaded && addOpenTicket(loaded, ticket);
   const { data: setup } = useSetupQuery(project);
   const input = useRef<HTMLTextAreaElement>(null);
   const [most, setMost] = useState(AT_ONCE);
   const said = board?.said ?? NOTHING_SAID;
-  const isGone =
-    chosen?.kind === 'ticket' &&
-    !board?.tickets.some(({ id }) => id === chosen.id);
+  const isGone = ticket === null;
   const selected = isGone ? null : chosen;
   const shown = useMemo(() => filterSaid(said, selected), [said, selected]);
 
@@ -70,19 +75,9 @@ export const Comms = ({
     [hints, flow]
   );
   if (!board || !setup || !flow) {
-    return (
-      <section className='comms' aria-label='Live comms'>
-        <header className='comms-head'>
-          <h2>Live comms</h2>
-        </header>
-      </section>
-    );
+    return <section className='comms' aria-label='Live comms' />;
   }
 
-  const ticket =
-    selected?.kind === 'ticket'
-      ? board.tickets.find(({ id }) => id === selected.id)
-      : undefined;
   const agent = selected?.kind === 'agent' ? selected.name : undefined;
   const showAll = () => onSelect(null);
   const last = shown.at(-1)?.id;
@@ -94,13 +89,20 @@ export const Comms = ({
         <TicketHead
           key={ticket.id}
           project={project}
-          board={board}
           steps={flow.steps}
           ticket={ticket}
+          copies={board.copies}
           onRun={(run) => onRun(run, ticket.id)}
           onChanges={() => onChanges(ticket.id)}
           onAnswered={goOn}
           onShowAll={showAll}
+        />
+      )}
+      {opened.error && !ticket && (
+        <Problem
+          text='The ticket could not be opened.'
+          error={opened.error}
+          onRetry={opened.refetch}
         />
       )}
       {agent && (
@@ -114,11 +116,6 @@ export const Comms = ({
           onEdit={() => onEdit(agent)}
           onShowAll={showAll}
         />
-      )}
-      {!ticket && !agent && (
-        <header className='comms-head'>
-          <h2>Live comms</h2>
-        </header>
       )}
       <Feed
         key={selected ? JSON.stringify(selected) : 'all'}

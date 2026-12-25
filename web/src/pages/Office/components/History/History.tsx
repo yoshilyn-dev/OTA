@@ -42,7 +42,7 @@ export const History = ({ hidden, selected, onOpen }: Props) => {
   );
 
   return (
-    <section className='history' aria-label='History' hidden={hidden}>
+    <section className='history' aria-label='Chats' hidden={hidden}>
       <div className='filters'>
         <input
           type='search'

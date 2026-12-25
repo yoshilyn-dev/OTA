@@ -3,10 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { chooseAgentPose } from './chooseAgentPose';
 import type { BoardTicket } from './findTicketOf';
 
-import type { BoardSchema } from '~shared/board';
-
 const NOW = 1_000_000;
-const board: Omit<BoardSchema, 'project'> = {
+const board: Parameters<typeof chooseAgentPose>[1] = {
   tickets: [
     { id: 1, agent: 'translator', state: 'yours' } as BoardTicket,
     { id: 2, agent: 'backend', state: 'working' } as BoardTicket,
@@ -17,7 +15,6 @@ const board: Omit<BoardSchema, 'project'> = {
     { id: 'b', at: NOW, from: 'x', to: 'reviewer', ticket: null, text: '' },
   ],
   paused: false,
-  copies: true,
   limit: null,
 };
 const pose = (agent: string, changes = {}) =>

@@ -1,10 +1,11 @@
+import type { LoadedBoard } from './addTickets';
 import type { Selected } from './filterSaid';
 import { CLAUDE } from './findReceiver';
 import { findTicketOf } from './findTicketOf';
 import { isWaitingForYou } from './isWaitingForYou';
 import { listCrew } from './listCrew';
 
-import type { BoardSchema, FlowSchema } from '~shared/board';
+import type { FlowSchema } from '~shared/board';
 
 export type BoardRequest =
   { kind: 'ticket' } | { kind: 'message'; ticket: number } | { kind: 'chat' };
@@ -12,7 +13,7 @@ export type BoardRequest =
 export const chooseRequest = (
   to: string,
   selected: Selected,
-  board: Pick<BoardSchema, 'asks' | 'tickets'>,
+  board: Pick<LoadedBoard, 'asks' | 'tickets'>,
   flow: Pick<FlowSchema, 'routes' | 'steps'>
 ): BoardRequest => {
   if (to === CLAUDE) return { kind: 'chat' };

@@ -1,25 +1,30 @@
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+
+import { AskSwarm } from '../AskSwarm/AskSwarm';
 import { Brief } from '../Brief/Brief';
 import { ThrowAway } from '../ThrowAway/ThrowAway';
 import { Words } from '../Words/Words';
 
 import { Problem } from '~/components/Problem/Problem';
-import { useTicketAction } from '~/hooks/queries/boardQueries';
+import { SWARM_NEEDS_GIT } from '~/constants/swarm';
+import { useStartSwarm, useTicketAction } from '~/hooks/queries/boardQueries';
 import { useFocusBack } from '~/hooks/useFocusBack';
 import { describeRounds } from '~/utils/describeRounds';
+import { describeTicketHow } from '~/utils/describeTicketHow';
 import { describeUsed } from '~/utils/describeUsed';
 import type { BoardTicket } from '~/utils/findTicketOf';
-import { listRequest } from '~/utils/listRequest';
 import { nameStep } from '~/utils/nameStep';
-import type { BoardSchema, StepSchema, TicketSchema } from '~shared/board';
+import type { StepSchema, TicketSchema } from '~shared/board';
 import { nameAgent } from '~shared/nameAgent';
 import { isInFolder } from '~shared/routes/listBlockers';
 import { DONE } from '~shared/steps';
 
 type Props = {
   project: string;
-  board: BoardSchema;
   steps: StepSchema[];
   ticket: BoardTicket;
+  copies: boolean;
   onRun: (run: TicketSchema['runs'][number]) => void;
   onChanges: () => void;
   onAnswered: () => void;
@@ -28,9 +33,9 @@ type Props = {
 
 export const TicketHead = ({
   project,
-  board,
   steps,
   ticket,
+  copies,
   onRun,
   onChanges,
   onAnswered,
@@ -38,14 +43,26 @@ export const TicketHead = ({
 }: Props) => {
   const { mutate, isPending, error } = useTicketAction(project, onAnswered);
   useFocusBack(isPending);
-  const { tickets, copies } = board;
   const { id, title, step, state, rounds, brief, wish, checks } = ticket;
-  const { runCount, tokens } = ticket;
+  const { runCount, tokens, canSwarm } = ticket;
   const runs = ticket.runs.filter(
     ({ chatId }, index) =>
       ticket.runs.findLastIndex((run) => run.chatId === chatId) === index
   );
   const back = describeRounds(rounds);
+  const how = describeTicketHow(ticket);
+  const [asking, setAsking] = useState(false);
+  const [agents, setAgents] = useState(3);
+  const swarmButton = useRef<HTMLButtonElement>(null);
+  const swarm = useStartSwarm(() => {
+    setAsking(false);
+    onAnswered();
+  });
+  const closeSwarm = () => {
+    swarm.reset();
+    flushSync(() => setAsking(false));
+    swarmButton.current?.focus();
+  };
   const hasChanges = copies && isInFolder(ticket, steps);
 
   return (
@@ -73,19 +90,45 @@ export const TicketHead = ({
           {nameStep(step, steps)}
           {back && `. ${back}`}
         </p>
-        {step !== DONE && (
-          <ThrowAway
-            project={project}
-            ticket={id}
-            together={listRequest(tickets, ticket.request)}
-            copies={copies}
-            onAnswered={onAnswered}
+        {asking && canSwarm && copies ? (
+          <AskSwarm
+            agents={agents}
+            isPending={swarm.isPending}
+            onAgents={setAgents}
+            onNo={closeSwarm}
+            onStart={() => swarm.mutate({ project, agents, ticket: id })}
           />
+        ) : (
+          step !== DONE && (
+            <ThrowAway
+              project={project}
+              ticket={id}
+              together={ticket.discarded}
+              copies={copies}
+              onAnswered={onAnswered}
+            >
+              {canSwarm && (
+                <button
+                  ref={swarmButton}
+                  type='button'
+                  className='button quiet'
+                  onClick={() => setAsking(true)}
+                >
+                  Swarm
+                </button>
+              )}
+            </ThrowAway>
+          )
         )}
       </div>
+      {asking && canSwarm && !copies && <Problem text={SWARM_NEEDS_GIT} />}
+      {swarm.error && (
+        <Problem text='The swarm could not start.' error={swarm.error} />
+      )}
       {(runCount > 0 || tokens > 0) && (
         <p className='used'>{`${describeUsed(runCount, tokens)} so far`}</p>
       )}
+      {how && <p className='used'>{`Every agent uses ${how}`}</p>}
       <Brief key={id} text={brief || wish} />
       {checks.length > 0 && (
         <ul className='check-list'>

@@ -4,6 +4,12 @@
   grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
   height: 100%;
 }
+.comms > :where(.feed) {
+  grid-row: 2;
+}
+.comms > :where(.say) {
+  grid-row: 3;
+}
 .comms-head {
   max-height: 48vh;
   padding: 16px 10px 10px 22px;
@@ -54,6 +60,10 @@
   margin: -2px 0;
 }
 .ticket-step .throw-away:has(p) {
+  flex-basis: 100%;
+  margin: 8px 0 4px;
+}
+.ticket-step .ask-swarm {
   flex-basis: 100%;
   margin: 8px 0 4px;
 }
@@ -251,6 +261,9 @@
 .say {
   padding-top: 6px;
 }
+.say .ask-swarm {
+  padding: 8px 8px 12px;
+}
 .say-to {
   display: flex;
   align-items: center;
@@ -286,6 +299,72 @@
 .menu .with-icon .mascot {
   grid-row: 1 / 3;
   align-self: center;
+}
+
+.replay-crew {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin: 8px 0 0;
+  padding: 0;
+  color: var(--quiet);
+  font-size: 14px;
+  list-style: none;
+}
+.replay-crew b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.replay-notice {
+  margin-top: 8px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+.replay-row {
+  animation: replay-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes replay-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.replay-move {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.replay-move::before,
+.replay-move::after {
+  flex: 1;
+  height: 1px;
+  background: var(--edge);
+  content: "";
+}
+.replay-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 10px 12px 22px;
+  box-shadow: 0 -1px var(--soft-hover);
+}
+.replay-bar > .button {
+  min-width: 104px;
+  text-align: center;
+}
+.replay-bar fieldset {
+  display: flex;
+  gap: 2px;
+}
+.replay-place {
+  flex: 1 0 170px;
+  text-align: right;
+  color: var(--quiet);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
 
 .changes {
@@ -334,6 +413,15 @@
 .file .change span {
   width: auto;
 }
+.file .change .new {
+  background: color-mix(in srgb, var(--added) 12%, transparent);
+  color: var(--added);
+}
+.file .change .gone {
+  background: color-mix(in srgb, var(--removed) 12%, transparent);
+  color: var(--removed);
+  text-decoration: none;
+}
 .file .change .place {
   color: var(--quiet);
 }
@@ -345,8 +433,52 @@
   margin: 0 0 14px;
 }
 
+.project-changes {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  min-height: 0;
+}
+.file:has(> .tick) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.file > .tick {
+  padding: 7px 0;
+}
+.file > .tick ~ :not(.file-head) {
+  grid-column: 1 / 3;
+}
+.project-changes .composer-area {
+  padding: 6px 14px 14px;
+}
+.project-changes .composer-area .note {
+  font-size: 14px;
+}
+.project-changes .composer-row {
+  align-items: center;
+}
+.project-changes .composer-row > .note {
+  flex: 1;
+  margin-left: 0;
+}
+.project-changes .composer-area > .note:not(:empty) {
+  padding: 0 8px 8px;
+}
+.project-changes .composer-area > .problem {
+  margin-bottom: 8px;
+  max-height: 30vh;
+  overflow-y: auto;
+  scrollbar-color: var(--edge) transparent;
+  scrollbar-width: thin;
+  white-space: pre-wrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .untyped {
     opacity: 1;
+  }
+  .replay-row {
+    animation: none;
   }
 }

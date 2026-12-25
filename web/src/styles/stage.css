@@ -10,6 +10,34 @@
 .rest {
   padding: 4px 26px 10px;
 }
+.board-views {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 22px 8px;
+}
+.board-views button {
+  padding: 6px 11px;
+  border-radius: 8px;
+  color: var(--on-quiet);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+  outline-offset: -3px;
+}
+.board-views button:hover {
+  color: var(--on);
+}
+.board-views [aria-current="true"] {
+  background: #2a2a2a;
+  color: var(--on);
+}
+.count {
+  font-weight: 500;
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
 .rest {
   color: var(--on-quiet);
   font-weight: 500;
@@ -151,6 +179,46 @@
   align-items: flex-end;
   height: 42px;
 }
+.column > .problem,
+.done-view > .problem {
+  padding-top: 12px;
+}
+.show-more {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 9px 14px 10px;
+  border-radius: 10px;
+  background: #161616;
+  color: var(--on-quiet);
+  font-weight: 500;
+  font-size: 14px;
+  text-align: center;
+  outline-offset: -3px;
+}
+.show-more:hover {
+  background: #232323;
+  color: var(--on);
+}
+
+.done-view {
+  flex: 1;
+  min-height: 0;
+  padding: 0 26px 18px;
+  overflow-y: auto;
+  scroll-padding: 8px;
+  scrollbar-color: #3a3a3a transparent;
+  scrollbar-width: thin;
+}
+.done-view ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+.done-view > p {
+  color: var(--on-quiet);
+}
 
 .floor {
   position: sticky;
@@ -286,12 +354,30 @@
 .ticket.now:hover {
   --card: #fff;
 }
+/* The Replay button stands on the card, but is not a part of it. */
 .ticket.done {
   --card: #161616;
+  padding-bottom: 46px;
   color: var(--on-quiet);
 }
 .ticket.done:hover {
   --card: #232323;
+}
+.replay-ticket {
+  position: absolute;
+  bottom: 12px;
+  left: 14px;
+  padding: 4px 12px;
+  border-radius: 99px;
+  background: #2b2b2b;
+  color: var(--on);
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 18px;
+}
+.replay-ticket:hover {
+  background: var(--on);
+  color: var(--ink);
 }
 .ticket > b {
   display: block;
@@ -319,6 +405,17 @@
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
+}
+.ticket-how {
+  display: block;
+  margin-top: 4px;
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 1.35;
+  opacity: 0.72;
+}
+.ticket-how::first-letter {
+  text-transform: uppercase;
 }
 .ticket code {
   display: -webkit-box;
@@ -443,6 +540,12 @@
   .board-page > .problem,
   .rest {
     padding: 4px 18px 10px;
+  }
+  .board-views {
+    padding: 0 14px 6px;
+  }
+  .done-view {
+    padding: 0 18px 18px;
   }
   .rest.bar {
     margin: 4px 18px 12px;

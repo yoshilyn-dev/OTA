@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { MdFile } from '../MdFile/MdFile';
+import { NoticeSwitch } from '../NoticeSwitch/NoticeSwitch';
 
 import { Amount } from '~/components/Amount/Amount';
 import { Chips } from '~/components/Chips/Chips';
@@ -126,6 +127,7 @@ export const General = ({
           onChange={({ target }) => onDark(target.checked)}
         />
       </label>
+      <NoticeSwitch />
       {agents.length > 0 && (
         <div className='field'>
           <h3>Your agents are these files</h3>

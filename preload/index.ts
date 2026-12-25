@@ -1,7 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 import type { BoardSchema } from '~shared/board';
-import type { OfficeBridge, OfficeEvent } from '~shared/contract';
+import type {
+  OfficeBridge,
+  OfficeEvent,
+  TicketPayloadSchema,
+} from '~shared/contract';
 
 const bridge: OfficeBridge = {
   request: (name, payload) => ipcRenderer.invoke('request', name, payload),
@@ -14,6 +18,12 @@ const bridge: OfficeBridge = {
     const handle = (_: unknown, board: BoardSchema) => listener(board);
     ipcRenderer.on('board', handle);
     return () => ipcRenderer.off('board', handle);
+  },
+  onOpenTicket: (listener) => {
+    const handle = (_: unknown, ticket: TicketPayloadSchema) =>
+      listener(ticket);
+    ipcRenderer.on('openTicket', handle);
+    return () => ipcRenderer.off('openTicket', handle);
   },
 };
 

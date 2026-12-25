@@ -5,9 +5,12 @@ import {
   agentNameSchema,
   type BoardMoodSchema,
   type BoardSchema,
+  type BoardTicketSchema,
   type FileChangeSchema,
   flowSchema,
   type SetupSchema,
+  type StepPageSchema,
+  slugSchema,
 } from './board';
 import { EFFORTS } from './efforts';
 
@@ -48,6 +51,19 @@ const ticketPayloadSchema = projectSchema.extend({
   ticket: z.number().int().positive(),
 });
 
+export type TicketPayloadSchema = z.infer<typeof ticketPayloadSchema>;
+
+const wishSchema = z.string().trim().min(1).max(50_000);
+const choiceSchema = projectSchema.extend({
+  /** Without it, the first agent picks one. A swarm takes the first that fits. */
+  route: z.string().max(40).optional(),
+  /** Who starts, on a route where more than one agent can. */
+  agent: z.string().max(60).optional(),
+  /** For every agent on it. Without them, each one uses its own. */
+  model: z.string().min(1).max(100).nullish(),
+  effort: effortSchema.nullish(),
+});
+
 const jobIdSchema = z.object({ id: z.uuid() });
 
 export const requestSchemas = {
@@ -63,9 +79,19 @@ export const requestSchemas = {
   projectDetail: z.object({ path: pathSchema }),
   trustProject: z.object({ path: pathSchema }),
 
+  listRepos: projectSchema,
+  projectChanges: projectSchema,
+  commitProject: projectSchema.extend({
+    /** Seen from the project, as `projectChanges` gives them. */
+    paths: z.array(pathSchema).min(1),
+    message: z.string().trim().min(1).max(5000),
+  }),
+  pushProject: projectSchema,
+
   listChats: z.undefined(),
   openChats: z.undefined(),
   readChat: z.object({ chatId: chatIdSchema }),
+  readReplay: z.object({ chatIds: z.array(chatIdSchema).max(500) }),
   startChat: messageSchema.extend({
     project: pathSchema,
     agent: z.string().max(100).optional(),
@@ -95,18 +121,32 @@ export const requestSchemas = {
 
   listBoards: z.undefined(),
   readBoard: projectSchema,
+  listTickets: projectSchema.extend({
+    step: slugSchema,
+    offset: z.number().int().min(0),
+    limit: z.number().int().min(1).max(50),
+  }),
+  readTicket: ticketPayloadSchema,
   pauseBoard: projectSchema.extend({ paused: z.boolean() }),
   continueBoard: projectSchema,
-  createTicket: projectSchema.extend({
-    text: z.string().trim().min(1).max(50_000),
-    /** Without it, the first agent picks one. */
-    route: z.string().max(40).optional(),
-    /** Who starts, on a route where more than one agent can. */
-    agent: z.string().max(60).optional(),
-  }),
-  messageTicket: ticketPayloadSchema.extend({
-    text: z.string().trim().min(1).max(50_000),
-  }),
+  createTicket: choiceSchema.extend({ text: wishSchema }),
+  /**
+   * Several copies of your words, or of a ticket nobody started. The ticket
+   * brings its own route and the rest.
+   */
+  startSwarm: choiceSchema
+    .extend({
+      agents: z.number().int().min(2).max(5),
+      text: wishSchema.optional(),
+      ticket: ticketPayloadSchema.shape.ticket.optional(),
+    })
+    .refine(
+      ({ text, ticket }) => (text === undefined) !== (ticket === undefined),
+      {
+        error: 'A swarm needs either a text or a ticket.',
+      }
+    ),
+  messageTicket: ticketPayloadSchema.extend({ text: wishSchema }),
   passTicket: ticketPayloadSchema,
   retryTicket: ticketPayloadSchema,
   stopTicket: ticketPayloadSchema,
@@ -126,6 +166,9 @@ export const requestSchemas = {
   readOutput: jobIdSchema,
 
   usage: z.undefined(),
+
+  notices: z.undefined(),
+  setNotices: z.object({ on: z.boolean() }),
 
   transcribe: z.object({
     audio: z.instanceof(Float32Array),
@@ -159,6 +202,20 @@ export type ProjectDetailSchema = ProjectSchema & {
   entries: string[];
 };
 
+export type RepoSchema = {
+  /** Seen from the project. Empty is the project itself. */
+  folder: string;
+  changed: number;
+};
+
+export type ProjectChangesSchema = {
+  files: FileChangeSchema[];
+  /** Null when git is not on a branch. */
+  branch: string | null;
+  hasRemote: boolean;
+  isRepo: boolean;
+};
+
 export type ChatSummarySchema = {
   id: string;
   title: string;
@@ -175,6 +232,14 @@ export type OpenChatSchema = {
   project: string;
   busy: boolean;
   asking: boolean;
+};
+
+/** What an agent said in one saved chat. */
+export type SpokenSchema = {
+  chatId: string;
+  /** Its file is gone, or can't be read. */
+  missing: boolean;
+  lines: { id: string; at: number; text: string }[];
 };
 
 export type CommandSchema = { name: string; about: string; hint: string };
@@ -287,10 +352,15 @@ export type RequestResult = {
   removeProject: null;
   projectDetail: ProjectDetailSchema;
   trustProject: null;
+  listRepos: RepoSchema[];
+  projectChanges: ProjectChangesSchema;
+  commitProject: { commit: string };
+  pushProject: { branch: string };
   listChats: ChatSummarySchema[];
   openChats: OpenChatSchema[];
   /** Apply only events with a higher `seq` on top of this. */
   readChat: { chat: ChatState; seq: number };
+  readReplay: { chats: SpokenSchema[] };
   startChat: { chatId: string };
   sendMessage: null;
   setChatModel: null;
@@ -305,9 +375,13 @@ export type RequestResult = {
   startTeam: null;
   listBoards: BoardMoodSchema[];
   readBoard: BoardSchema;
+  listTickets: StepPageSchema;
+  /** Null when it is no longer on the board. */
+  readTicket: (BoardTicketSchema & { asks: BoardSchema['asks'] }) | null;
   pauseBoard: null;
   continueBoard: null;
   createTicket: { ticket: number };
+  startSwarm: { tickets: number[] };
   messageTicket: null;
   passTicket: null;
   retryTicket: null;
@@ -323,6 +397,8 @@ export type RequestResult = {
   /** The last lines, and how many came before them. */
   readOutput: { lines: string[]; dropped: number };
   usage: UsageSchema;
+  notices: { on: boolean };
+  setNotices: null;
   transcribe: { text: string };
 };
 
@@ -335,4 +411,5 @@ export type OfficeBridge = {
   ) => Promise<Reply<RequestResult[N]>>;
   onEvent: (listener: (event: OfficeEvent) => void) => () => void;
   onBoard: (listener: (board: BoardSchema) => void) => () => void;
+  onOpenTicket: (listener: (ticket: TicketPayloadSchema) => void) => () => void;
 };

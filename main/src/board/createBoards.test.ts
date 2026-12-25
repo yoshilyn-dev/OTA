@@ -9,108 +9,23 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type {
-  CanUseTool,
-  HookCallback,
-  Options,
-} from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAgents } from '../agents/createAgents';
 import { createAsks } from '../chats/createAsks';
 
 import { createBoards } from './createBoards';
+import { createFakeClaude, later, type Session } from './createFakeClaude';
+import { newTicket } from './flow';
+import { listNews, type WholeBoard } from './listNews';
+import { readTickets } from './readTickets';
+import { type SavedTicket, savedBoardSchema } from './savedBoard';
 import { wireUp } from './upgradeFlow';
 
 import type { BoardSchema, FileChangeSchema, FlowSchema } from '~shared/board';
 import { draftRoute } from '~shared/routes/draftRoute';
 import { USUAL_STEPS } from '~shared/steps';
-
-type Props = Parameters<typeof createBoards>[0];
-type Session = {
-  name: string;
-  options: Options;
-  pushed: string[];
-  isClosed: boolean;
-  linger: number;
-  send: (message: unknown) => void;
-  read: () => void;
-  hand: (value: unknown) => void;
-};
-
-const createFake = () => {
-  const sessions: Session[] = [];
-  const fake = {
-    sessions,
-    checkPlan: async () => {},
-    usage: async (): Promise<unknown> => null,
-  };
-  const open = (options: Options) => {
-    const waiting: unknown[] = [];
-    let wake: (() => void) | undefined;
-    const ids: string[] = [];
-    const session: Session = {
-      name: options.agent ?? '',
-      options,
-      pushed: [],
-      isClosed: false,
-      linger: 0,
-      send: (message) => {
-        waiting.push(message);
-        wake?.();
-      },
-      read: () => {
-        for (const uuid of ids.splice(0)) session.send({ type: 'user', uuid });
-      },
-      hand: (structured_output) => {
-        session.read();
-        const subtype = 'success';
-        session.send({
-          type: 'result',
-          subtype,
-          result: '',
-          structured_output,
-        });
-      },
-    };
-    sessions.push(session);
-    const query = {
-      async *[Symbol.asyncIterator]() {
-        try {
-          while (!session.isClosed) {
-            const next = waiting.shift();
-            if (next instanceof Error) throw next;
-            if (next) yield next;
-            else
-              await new Promise<void>((resolve) => {
-                wake = resolve;
-              });
-          }
-        } finally {
-          if (session.linger) await later(session.linger);
-        }
-      },
-      interrupt: async () =>
-        session.send({ type: 'result', subtype: 'error', errors: [] }),
-    };
-    return {
-      query,
-      push: ({ id, text }: { id: string; text: string }) => {
-        ids.push(id);
-        session.pushed.push(text);
-      },
-      lastWords: () => '',
-      checkPlan: () => fake.checkPlan(),
-      close: () => {
-        session.isClosed = true;
-        wake?.();
-      },
-    };
-  };
-  return Object.assign(fake, {
-    claude: { open, usage: () => fake.usage() } as unknown as Props['claude'],
-  });
-};
 
 const TEAM = [
   { agent: 'translator', step: 'spec' },
@@ -157,8 +72,6 @@ const GOOD = { passed: true, checks: [true], message: 'Good.' };
 
 const CHANGE = { path: 'a.ts', kind: 'changed', patch: 'a' } as const;
 
-const later = (time = 15) =>
-  new Promise((resolve) => setTimeout(resolve, time));
 const SOON = { interval: 5, timeout: 3000 };
 const until = <T>(read: () => T | undefined | false) =>
   vi.waitFor(() => {
@@ -170,11 +83,12 @@ const until = <T>(read: () => T | undefined | false) =>
 describe('createBoards', () => {
   let root: string;
   let project: string;
-  let fake: ReturnType<typeof createFake>;
+  let fake: ReturnType<typeof createFakeClaude>;
   let flow: FlowSchema;
   let boards: ReturnType<typeof createBoards>;
   let asks: ReturnType<typeof createAsks>;
   let shown: BoardSchema | undefined;
+  let changes: [WholeBoard | null, WholeBoard][];
   let conflicts: string[];
   const copies = {
     canCopy: vi.fn(async () => true),
@@ -187,7 +101,7 @@ describe('createBoards', () => {
   };
 
   const start = () => {
-    fake = createFake();
+    fake = createFakeClaude();
     asks = createAsks();
     const agents = createAgents(join(root, 'user'));
     boards = createBoards({
@@ -201,12 +115,15 @@ describe('createBoards', () => {
       checkFolder: async (path) => {
         if (path !== project) throw new Error('not trusted');
       },
-      emit: (board) => {
+      emit: (board, now, before) => {
         shown = board;
+        changes.push([before, now]);
       },
     });
     return agents;
   };
+  const findShown = () =>
+    shown?.steps.flatMap(({ tickets }) => tickets).find(({ id }) => id === 1);
   const at = (name: string, nth = 0) =>
     until(() => fake.sessions.filter((each) => each.name === name)[nth]);
   const reviewing = (ticket: number) =>
@@ -217,7 +134,7 @@ describe('createBoards', () => {
       )
     );
   const look = async () =>
-    (await boards.read(project)).tickets.map(({ id, step, state, need }) =>
+    (await readTickets(boards, project)).map(({ id, step, state, need }) =>
       [id, step, need ?? state].join(' ')
     );
   const settled = (expected: string[]) =>
@@ -243,6 +160,7 @@ describe('createBoards', () => {
     project = join(root, 'shop');
     mkdirSync(project);
     conflicts = [];
+    changes = [];
     flow = { ...FLOW };
     const agents = start();
     await agents.startTeam(project);
@@ -253,6 +171,16 @@ describe('createBoards', () => {
   afterEach(async () => {
     await boards.closeAll();
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it('sends what the board was before with every change', async () => {
+    await startOne();
+    await until(() => changes[0]);
+    expect(changes[0]?.[0]?.tickets).toEqual([]);
+    expect(changes[0]?.[1].tickets).toHaveLength(1);
+    await boards.stop({ project, ticket: 1 });
+    await until(() => findShown()?.need === 'stuck');
+    expect(changes.at(-1)?.[0]).toBe(changes.at(-2)?.[1]);
   });
 
   it('takes a request from your words to a merge', async () => {
@@ -299,7 +227,7 @@ describe('createBoards', () => {
         ],
       },
     });
-    await until(() => shown?.tickets[0]?.act === 'Edit a.ts');
+    await until(() => findShown()?.act === 'Edit a.ts');
     backend.hand(BUILT);
     (await at('frontend')).hand(BUILT);
     const reviewer = await reviewing(1);
@@ -318,6 +246,55 @@ describe('createBoards', () => {
     await expect(
       boards.message({ project, ticket: 1, text: 'more' })
     ).rejects.toThrow('done');
+  });
+
+  it('uses the model and effort of the ticket for every agent on it', async () => {
+    const how = { model: 'opus', effort: 'max' } as const;
+    await boards.create({ project, text: 'A file please', ...how });
+    const translator = await at('translator');
+    expect(translator.options).toMatchObject(how);
+    translator.hand(SPEC);
+    const manager = await at('project-manager');
+    expect(manager.options).toMatchObject(how);
+    manager.hand(SPLIT);
+    const backend = await at('backend');
+    const frontend = await at('frontend');
+    expect(backend.options).toMatchObject(how);
+    expect(frontend.options).toMatchObject(how);
+    backend.hand(BUILT);
+    frontend.hand(BUILT);
+    expect((await reviewing(1)).options).toMatchObject(how);
+    const tickets = await readTickets(boards, project);
+    expect(tickets).toMatchObject([how, how]);
+  });
+
+  it('leaves to each agent what you did not choose', async () => {
+    flow = { ...flow, atOnce: 1 };
+    await boards.create({ project, text: 'One', model: 'opus', effort: null });
+    const translator = await at('translator');
+    expect(translator.options.model).toBe('opus');
+    expect(translator.options.effort).toBeUndefined();
+    translator.hand(SPEC);
+    const manager = await at('project-manager');
+    expect(manager.options).toMatchObject({ model: 'opus', effort: 'medium' });
+  });
+
+  it('opens a board from before tickets had a model', async () => {
+    await startOne();
+    await boards.closeAll();
+    const [name = ''] = readdirSync(join(root, 'boards'));
+    const file = join(root, 'boards', name);
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    for (const ticket of saved.tickets) {
+      delete ticket.model;
+      delete ticket.effort;
+    }
+    writeFileSync(file, JSON.stringify(saved));
+    start();
+    await boards.pause({ project, paused: false });
+    const [ticket] = await readTickets(boards, project);
+    expect(ticket).toMatchObject({ model: null, effort: null });
+    expect((await at('translator')).options.model).toBe('haiku');
   });
 
   it('starts no more agents at once than you want', async () => {
@@ -368,7 +345,7 @@ describe('createBoards', () => {
     expect(again.options.resume).toBe(backend.options.sessionId);
     await until(() => again.pushed.length);
     expect(again.pushed[0]).toMatch(/^Reviewer sent it back: It crashes\./);
-    const { tickets } = await boards.read(project);
+    const tickets = await readTickets(boards, project);
     again.read();
     await later();
     await boards.stop({ project, ticket: 1 });
@@ -388,7 +365,7 @@ describe('createBoards', () => {
     await boards.message({ project, ticket: 1, text: 'Make it fast' });
     await until(() => backend.pushed.length === 2);
     expect(backend.pushed[1]).toBe('The user says: Make it fast');
-    const { tickets } = await boards.read(project);
+    const tickets = await readTickets(boards, project);
     expect(tickets[0]?.brief).toBe('The user added: Make it fast');
     backend.send({ type: 'result', subtype: 'success', result: '' });
     await later();
@@ -485,7 +462,7 @@ describe('createBoards', () => {
   it('stops one agent, and goes on where it was', async () => {
     const [backend] = await startBuilding();
     await boards.stop({ project, ticket: 1 });
-    expect((await boards.read(project)).tickets[0]).toMatchObject({
+    expect((await readTickets(boards, project))[0]).toMatchObject({
       need: 'stuck',
       problem: 'You stopped it.',
     });
@@ -500,7 +477,7 @@ describe('createBoards', () => {
     const [backend] = await startBuilding();
     backend.send(new Error('exited with code 1'));
     await settled(['1 doing stuck', '2 doing working']);
-    const { tickets } = await boards.read(project);
+    const tickets = await readTickets(boards, project);
     expect(tickets[0]?.problem).toBe('exited with code 1');
   });
 
@@ -721,7 +698,7 @@ describe('createBoards', () => {
     (await at('project-manager')).hand({ ...SPLIT, tickets });
     await at('frontend');
     const list = async () =>
-      (await boards.read(project)).tickets.map(({ files }) => files);
+      (await readTickets(boards, project)).map(({ files }) => files);
     expect(await list()).toEqual([['a.ts', 'b.ts'], []]);
     await boards.closeAll();
     const [name = ''] = readdirSync(join(root, 'boards'));
@@ -897,23 +874,23 @@ describe('createBoards', () => {
     flow = { ...flow, mostTokens: 100_000 };
     const translator = await startOne();
     count(translator, 60_000);
-    await until(() => shown?.tickets[0]?.tokens === 60_001);
+    await until(() => findShown()?.tokens === 60_001);
     count(translator, 60_000, 'b');
     await settled(['1 spec limit']);
-    const [ticket] = (await boards.read(project)).tickets;
+    const [ticket] = await readTickets(boards, project);
     expect(ticket).toMatchObject({ tokens: 120_002, tokensFrom: 0 });
     expect(ticket?.problem).toContain('all the tokens');
     await boards.retry({ project, ticket: 1 });
     const again = await at('translator', 1);
     expect(again.options.resume).toBe(translator.options.sessionId);
     count(again, 60_000);
-    await until(() => shown?.tickets[0]?.tokens === 180_003);
-    expect((await boards.read(project)).tickets[0]).toMatchObject({
+    await until(() => findShown()?.tokens === 180_003);
+    expect((await readTickets(boards, project))[0]).toMatchObject({
       ...{ state: 'working', runCount: 1, tokensFrom: 120_002 },
     });
     await boards.closeAll();
     start();
-    expect((await boards.read(project)).tickets[0]?.tokens).toBe(180_003);
+    expect((await readTickets(boards, project))[0]?.tokens).toBe(180_003);
   });
 
   it('gives one agent run no more turns than its file or the app says', async () => {
@@ -921,7 +898,7 @@ describe('createBoards', () => {
     expect(translator.options.maxTurns).toBe(60);
     translator.send({ type: 'result', subtype: 'error_max_turns', errors: [] });
     await settled(['1 spec limit']);
-    const [ticket] = (await boards.read(project)).tickets;
+    const [ticket] = await readTickets(boards, project);
     expect(ticket?.problem).toContain('60 turns');
   });
 
@@ -952,7 +929,7 @@ describe('createBoards', () => {
     await use(third, 'Edit');
     third.hand(BUILT);
     await settled(['1 doing limit']);
-    const [ticket] = (await boards.read(project)).tickets;
+    const [ticket] = await readTickets(boards, project);
     expect(ticket?.problem).toContain('Nothing changed');
     await boards.retry({ project, ticket: 1 });
     await at('reviewer', 2);
@@ -1036,7 +1013,7 @@ describe('createBoards', () => {
     expect(translator.pushed[0]).toContain('`quick-fix: doing/frontend`');
     translator.hand({ ...SPEC, next: 'quick-fix: doing/frontend' });
     await at('frontend');
-    expect((await boards.read(project)).tickets[0]?.route).toBe('quick-fix');
+    expect((await readTickets(boards, project))[0]?.route).toBe('quick-fix');
   });
 
   it('lets only the commit step commit, in your own folder', async () => {
@@ -1086,9 +1063,96 @@ describe('createBoards', () => {
     flow = { ...flow, steps, routes: [wireUp(team, steps)] };
     await boards.create({ project, text: 'Commit it' });
     await settled(['1 commit stuck']);
-    const [ticket] = (await boards.read(project)).tickets;
+    const [ticket] = await readTickets(boards, project);
     expect(ticket?.problem).toContain('may not run commands');
     expect(fake.sessions).toHaveLength(0);
+  });
+
+  const fill = async (tickets: SavedTicket[]) => {
+    await boards.pause({ project, paused: true });
+    await boards.closeAll();
+    const [name = ''] = readdirSync(join(root, 'boards'));
+    const file = join(root, 'boards', name);
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    const nextId = tickets.length + 1;
+    writeFileSync(file, JSON.stringify({ ...saved, nextId, tickets }));
+    start();
+    return () => savedBoardSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
+  };
+  const make = (count: number, part: (id: number) => Partial<SavedTicket>) =>
+    Array.from({ length: count }, (_, i) =>
+      newTicket(i + 1, `Wish ${i + 1}`, {
+        ...{ route: '', step: 'doing', changedAt: i + 1 },
+        ...part(i + 1),
+      })
+    );
+
+  it('sends a page of each step, and keeps every ticket of 1,000', async () => {
+    const places = [...USUAL_STEPS.map(({ id }) => id), 'done'];
+    const all = make(1000, (id) => {
+      const step = places[id % places.length] ?? '';
+      return { step, state: step === 'done' ? 'done' : 'ready' };
+    });
+    const readSaved = await fill(all);
+    const { steps } = await boards.read(project);
+    expect(
+      steps.map(({ id, count, more, tickets }) => [
+        ...[id, count, more, tickets.length],
+      ])
+    ).toEqual([
+      ...USUAL_STEPS.map(({ id }) => [id, 200, true, 20]),
+      ['done', 200, true, 0],
+    ]);
+    const found = await readTickets(boards, project);
+    expect(found.map(({ id }) => id)).toEqual(all.map(({ id }) => id));
+
+    await boards.message({ project, ticket: 2, text: 'In blue' });
+    expect((await boards.read(project)).steps[2]?.tickets[0]?.id).toBe(2);
+    // Windows refuses to save a file while somebody reads it.
+    await boards.closeAll();
+    const { tickets } = readSaved();
+    expect(tickets).toHaveLength(1000);
+    expect(tickets[1]?.state).toBe('waiting');
+    expect(tickets[1]?.changedAt).toBeGreaterThan(1000);
+    expect(tickets[2]).toEqual(all[2]);
+  });
+
+  it('finds a ticket behind the first page, and tells what happens to it', async () => {
+    const checks = [{ text: 'Works', state: 'open' as const }];
+    const ahead = Date.now() + 3_600_000;
+    await fill(
+      make(30, (id) =>
+        id === 1
+          ? { brief: 'Do it', checks, route: 'feature' }
+          : { state: 'yours', need: 'go', changedAt: ahead }
+      )
+    );
+    flow = { ...flow, ...wireTeam('backend') };
+    await boards.pause({ project, paused: false });
+    const ask = (await at('backend')).options.canUseTool as CanUseTool;
+    ask('Bash', { command: 'npm i x' }, {
+      signal: new AbortController().signal,
+      toolUseID: 'x',
+    } as Parameters<CanUseTool>[2]).catch(() => {});
+    await until(() => shown?.asks.length);
+    expect(findShown()).toBeUndefined();
+    expect(await boards.readTicket({ project, ticket: 1 })).toMatchObject({
+      ...{ id: 1, state: 'working', brief: 'Do it', checks },
+      runs: [{ agent: 'backend', step: 'doing' }],
+      asks: [{ ticket: 1, agent: 'backend' }],
+    });
+    expect((await boards.readTicket({ project, ticket: 2 }))?.asks).toEqual([]);
+    expect(await boards.readTicket({ project, ticket: 99 })).toBeNull();
+
+    await boards.stop({ project, ticket: 1 });
+    await until(() => shown?.asks.length === 0);
+    expect(findShown()).toBeUndefined();
+    const news = changes.flatMap(([before, now]) => listNews(before, now));
+    expect(news.map(({ title }) => title)).toEqual([
+      'Ticket 1 needs you',
+      'Ticket 1 needs you',
+    ]);
+    expect(news.at(-1)?.body).toBe('Wish 1\nYou stopped it.');
   });
 
   it('only opens folders you trust', async () => {

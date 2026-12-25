@@ -16,6 +16,10 @@ const ticketNowSchema = ticketSchema.extend({
   hasActed: z.boolean().default(false),
   /** You said yes to the step it is on. A commit does not start without. */
   isAllowed: z.boolean().default(false),
+  /** Whoever picks from its swarm works on this one meanwhile. */
+  isPicking: z.boolean().default(false),
+  /** When you could last see something new about it. */
+  changedAt: z.number().optional(),
 });
 
 /** Before there were routes, a ticket only knew the name of its builder. */
@@ -36,7 +40,13 @@ const upgrade = (saved: unknown) => {
     next: isOver ? DONE : isPlanned ? block : null,
   };
 };
-const savedTicketSchema = z.preprocess(upgrade, ticketNowSchema);
+const savedTicketSchema = z.preprocess(
+  upgrade,
+  ticketNowSchema.transform(({ changedAt, ...ticket }) => ({
+    ...ticket,
+    changedAt: changedAt ?? ticket.at,
+  }))
+);
 export type SavedTicket = z.infer<typeof savedTicketSchema>;
 
 export const savedBoardSchema = z.object({

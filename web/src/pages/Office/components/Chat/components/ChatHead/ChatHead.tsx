@@ -9,6 +9,7 @@ type Props = {
   onProject: () => void;
   onNewChat?: () => void;
   onBack?: () => void;
+  onList?: () => void;
 };
 
 export const ChatHead = ({
@@ -18,8 +19,22 @@ export const ChatHead = ({
   onProject,
   onNewChat,
   onBack,
+  onList,
 }: Props) => (
   <header className='chat-head'>
+    {onList && (
+      <button
+        type='button'
+        className='round'
+        aria-label='Back to your chats'
+        title='Back to your chats'
+        onClick={onList}
+      >
+        <svg viewBox='0 0 20 20' aria-hidden='true'>
+          <path d='M12.5 5l-5 5 5 5' />
+        </svg>
+      </button>
+    )}
     <h2 title={title}>{title}</h2>
     {onBack ? (
       <button type='button' className='button line' onClick={onBack}>

@@ -9,6 +9,7 @@ import type { createClaude } from '../claude/createClaude';
 import type { createCopies } from '../copies/createCopies';
 import { createStore } from '../createStore';
 
+import { createPages } from './createPages';
 import type { createSetup } from './createSetup';
 import {
   addNote,
@@ -16,6 +17,7 @@ import {
   dropNote,
   findOwner,
   finish,
+  isEntry,
   moveOn,
   OUT_OF_TOKENS,
   pass,
@@ -27,16 +29,30 @@ import {
   tell,
 } from './flow';
 import { judgeLimit } from './judgeLimit';
+import type { WholeBoard } from './listNews';
+import { listNumbers } from './listNumbers';
 import { findJob, findRoute, listWays } from './listWays';
+import { markChanged } from './markChanged';
 import type { Limit } from './readLimit';
 import { readRules } from './readRules';
 import { readUsage } from './readUsage';
+import type { Picked } from './results';
 import {
   type SavedBoard,
   type SavedTicket,
   savedBoardSchema,
 } from './savedBoard';
 import { startRun } from './startRun';
+import {
+  callPicks,
+  findSwarmJob,
+  isOutdated,
+  listSwarm,
+  planSwarm,
+  readBuilds,
+  takeSwarmResult,
+} from './swarm';
+import { writePick } from './writePick';
 import { writeFollowUp, writePrompt } from './writePrompt';
 
 import type {
@@ -62,7 +78,8 @@ type Run = {
   act: string;
   tokens: number;
   live?: ReturnType<typeof startRun>;
-  ended?: 'stop' | 'pause' | 'drop' | 'limit';
+  /** `again`: what it looks at has changed. */
+  ended?: 'stop' | 'pause' | 'drop' | 'limit' | 'again';
   over: Promise<void>;
 };
 
@@ -78,6 +95,7 @@ type Board = {
   held: Map<number, string>;
   pastUntil: number;
   shows?: NodeJS.Timeout;
+  shown: WholeBoard | null;
 };
 
 type Props = {
@@ -89,14 +107,17 @@ type Props = {
   copies: ReturnType<typeof createCopies>;
   findChatEnd: (chatId: string) => Promise<number>;
   checkFolder: (path: string) => Promise<void>;
-  emit: (board: BoardSchema) => void;
+  /** The window gets the page. News can be about any ticket. */
+  emit: (
+    board: BoardSchema,
+    now: WholeBoard,
+    before: WholeBoard | null
+  ) => void;
 };
 
 const SHOW_AFTER = 60;
 const CHECK_AFTER = 5 * 60_000;
-const MOST_DONE = 30;
 const MOST_SAID = 300;
-const MOST_SAVED = 300;
 const MOST_MAILS = 10;
 const STOPPED = {
   state: 'yours',
@@ -106,6 +127,7 @@ const STOPPED = {
 const LIMITED = { state: 'yours', need: 'limit', next: null } as const;
 const MERGING = 'This is being merged right now.';
 const LEAVING = 'This is being thrown away right now.';
+const SWARMING = 'This is becoming a swarm right now.';
 const RULES = ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md'];
 
 const toFile = (project: string) => {
@@ -117,9 +139,6 @@ const toFile = (project: string) => {
 const explain = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-const listNumbers = (ids: number[]) =>
-  ids.join(', ').replace(/, (\d+)$/, ' and $1');
-
 export const createBoards = (props: Props) => {
   const { folder, claude, asks, agents, setup, copies, emit } = props;
   const boards = new Map<string, Promise<Board>>();
@@ -128,46 +147,42 @@ export const createBoards = (props: Props) => {
   let limitTimer: NodeJS.Timeout | undefined;
   let checkedAt = 0;
   let closing = false;
+  let opening: Promise<unknown> = Promise.resolve();
 
   const findLimit = ({ flow, pastUntil }: Board) =>
     judgeLimit(limit, flow.pauseAt, pastUntil, Date.now());
 
+  const openPages = ({ saved, flow, copies, runs }: Board) =>
+    createPages({ tickets: saved.tickets, steps: flow.steps, copies, runs });
+
   const describe = (board: Board): BoardSchema => {
-    const { saved, runs } = board;
-    const done = saved.tickets.filter(({ step }) => step === DONE);
-    const old = new Set(done.slice(0, -MOST_DONE));
+    const pages = openPages(board);
     return {
-      project: saved.project,
-      tickets: saved.tickets
-        .filter((ticket) => !old.has(ticket))
-        .map(
-          ({
-            note,
-            cut,
-            sent,
-            isBack,
-            before,
-            hasActed,
-            isAllowed,
-            ...ticket
-          }) => ({
-            ...ticket,
-            act: runs.get(ticket.id)?.act ?? '',
-            tokens: ticket.tokens + (runs.get(ticket.id)?.tokens ?? 0),
-          })
-        ),
+      project: board.saved.project,
+      steps: pages.listSteps(),
+      next: pages.countNext(),
       asks: board.asks,
-      said: saved.said.slice(-MOST_SAID),
-      paused: saved.paused,
+      said: board.saved.said.slice(-MOST_SAID),
+      paused: board.saved.paused,
       copies: board.copies,
       limit: findLimit(board),
     };
   };
 
+  const readWhole = (board: Board): WholeBoard => ({
+    tickets: board.saved.tickets,
+    asks: board.asks,
+    paused: board.saved.paused,
+    limit: findLimit(board),
+  });
+
   const show = (board: Board) => {
     board.shows ??= setTimeout(() => {
       board.shows = undefined;
-      if (!closing) emit(describe(board));
+      if (closing) return;
+      const before = board.shown;
+      board.shown = readWhole(board);
+      emit(describe(board), board.shown, before);
     }, SHOW_AFTER);
   };
 
@@ -184,7 +199,7 @@ export const createBoards = (props: Props) => {
     const saved = { ...board.saved, ...next };
     board.saved = {
       ...saved,
-      tickets: saved.tickets.slice(-MOST_SAVED),
+      tickets: markChanged(board.saved.tickets, saved.tickets, Date.now()),
       said: [...board.saved.said, ...words].slice(-MOST_SAID),
     };
     board.saving = board.store.change(() => board.saved).catch(console.error);
@@ -209,15 +224,18 @@ export const createBoards = (props: Props) => {
 
   const hold = async <T>(
     board: Board,
-    request: number,
+    requests: number[],
     why: string,
     work: () => Promise<T>
   ) => {
-    board.held.set(request, why);
+    const held = requests.map((request) => board.held.get(request));
+    const other = held.find((each) => each);
+    if (other) throw new Error(other);
+    for (const request of requests) board.held.set(request, why);
     try {
       return await work();
     } finally {
-      board.held.delete(request);
+      for (const request of requests) board.held.delete(request);
     }
   };
 
@@ -256,7 +274,9 @@ export const createBoards = (props: Props) => {
       saving: Promise.resolve(),
       held: new Map(),
       pastUntil: 0,
+      shown: null,
     };
+    board.shown = readWhole(board);
     // Nothing starts by itself when you open the app.
     const cut = saved.tickets.filter(
       ({ state }) =>
@@ -304,8 +324,12 @@ export const createBoards = (props: Props) => {
 
   const startWaiting = (board: Board) => {
     const { flow, saved, copies: isCopy } = board;
-    const moved = moveOn(flow, saved, isCopy);
+    const picks = callPicks(flow, saved, (request) => board.held.has(request));
+    const moved = moveOn(flow, picks, isCopy);
     if (moved !== saved) change(board, moved);
+    for (const run of board.runs.values()) {
+      if (isOutdated(board.saved, run.ticket)) end(run, 'again');
+    }
     while (
       !closing &&
       !board.saved.paused &&
@@ -392,8 +416,9 @@ export const createBoards = (props: Props) => {
     const { flow } = board;
     const ticket = find(board, run.ticket);
     const { step } = ticket;
-    const ways = listWays(flow, ticket);
-    const job = findJob(flow, step, ways);
+    const swarmJob = findSwarmJob(ticket);
+    const ways = swarmJob ? [] : listWays(flow, ticket);
+    const job = swarmJob ?? findJob(flow, step, ways);
     const all = await agents.list(project);
     const agent = all.find(({ name }) => name === run.agent);
     if (!agent) throw new Error(`${nameAgent(run.agent)} has no md file.`);
@@ -421,8 +446,17 @@ export const createBoards = (props: Props) => {
       (path) =>
         !existsSync(join(place.folder, path)) && existsSync(join(project, path))
     );
+    const missed = missing.map((path) => join(project, path));
+    const builds =
+      job === 'pick'
+        ? await readBuilds(copies, board.saved, ticket, flow.bring)
+        : [];
     return {
-      agent,
+      agent: {
+        ...agent,
+        model: ticket.model ?? agent.model,
+        effort: ticket.effort ?? agent.effort,
+      },
       step,
       job,
       ways,
@@ -430,19 +464,22 @@ export const createBoards = (props: Props) => {
       chatId,
       isResumed,
       rules: await readRules(project),
-      write: (now: SavedTicket) =>
-        isResumed
-          ? writeFollowUp(job, now)
-          : writePrompt({
-              job,
-              ways,
-              routes,
-              ticket: now,
-              spec: board.saved.requests[run.request]?.spec ?? '',
-              mates,
-              copy: board.copies ? place.copy : null,
-              missing: missing.map((path) => join(project, path)),
-            }),
+      write: (now: SavedTicket) => {
+        if (job === 'pick') return writePick(now, builds, missed);
+        // In that chat it may have been the one who picks, with other rules.
+        const isReview = job === 'check' && now.picked;
+        if (isResumed && !isReview) return writeFollowUp(job, now);
+        return writePrompt({
+          job,
+          ways,
+          routes,
+          ticket: now,
+          spec: board.saved.requests[run.request]?.spec ?? '',
+          mates,
+          copy: board.copies ? place.copy : null,
+          missing: missed,
+        });
+      },
     };
   };
 
@@ -478,13 +515,23 @@ export const createBoards = (props: Props) => {
   const takeOver = async (
     board: Board,
     { ticket, request }: Run,
-    result: Parameters<typeof takeResult>[3],
+    result: Parameters<typeof takeResult>[3] | Picked,
     isUnchanged: boolean
   ) => {
     const { flow } = board;
     const take = (isCopy: boolean) => {
       const { saved } = board;
-      const late = find(board, ticket).note;
+      const known = find(board, ticket);
+      const { note: late } = known;
+      if (result.job === 'pick' || (result.job === 'build' && isEntry(known))) {
+        const { work, said, heir } = takeSwarmResult(
+          flow,
+          saved,
+          known,
+          result
+        );
+        return { work: passOn(work, heir, late, isCopy), said };
+      }
       const { work, said } = takeResult(
         ...([flow, saved, ticket, result, isCopy, isUnchanged] as const)
       );
@@ -512,6 +559,7 @@ export const createBoards = (props: Props) => {
     const { ticket } = run;
     if (closing || run.ended === 'drop') return;
     countIn(board, run);
+    if (run.ended === 'again') return edit(board, ticket, { state: 'waiting' });
     // It can have been done just before you stopped it.
     if (outcome.kind === 'result') {
       return takeOver(board, run, outcome.result, isUnchanged);
@@ -642,6 +690,12 @@ export const createBoards = (props: Props) => {
     return { request, ids: tickets.map((ticket) => ticket.id), tickets };
   };
 
+  /** The ones that go when this one is merged or thrown away. */
+  const listRivals = ({ saved }: Board, ticket: SavedTicket) =>
+    ticket.picked
+      ? listSwarm(saved, ticket).filter(({ id }) => id !== ticket.id)
+      : [];
+
   const create = async (payload: RequestPayload<'createTicket'>) => {
     const { project, text, ...choice } = payload;
     const board = await open(project);
@@ -662,6 +716,59 @@ export const createBoards = (props: Props) => {
     }
     apply(board, next, [{ from: 'you', to, ticket: nextId, text }]);
     return { ticket: nextId };
+  };
+
+  /** Its number counts as used at once, or a split could take it too. */
+  const openNew = async (board: Board, made: number[]) => {
+    const { project, nextId } = board.saved;
+    const request = await copies.reserve(project, nextId);
+    made.push(request);
+    if (closing) throw new Error('The app was closed.');
+    if (request < board.saved.nextId) {
+      throw new Error('Another ticket took this number. Try again.');
+    }
+    change(board, { nextId: request + 1 });
+    await copies.open(project, request, board.flow.bring);
+  };
+
+  const startSwarm = async (payload: RequestPayload<'startSwarm'>) => {
+    const { project, agents: count, ...order } = payload;
+    const board = await open(project);
+    await refresh(board);
+    if (!(await copies.canCopy(project))) {
+      throw new Error('A swarm needs git history in this folder.');
+    }
+    if (!board.copies) {
+      const why =
+        'Other tickets still change your files directly. Start the swarm once they are done.';
+      throw new Error(why);
+    }
+    const old = order.ticket ? [find(board, order.ticket).request] : [];
+    const make = planSwarm(board.flow, board.saved, order);
+    const swarm = hold(board, old, SWARMING, async () => {
+      const made: number[] = [];
+      try {
+        while (made.length < count) await openNew(board, made);
+        if (closing) throw new Error('The app was closed.');
+      } catch (error) {
+        for (const request of made) {
+          await copies.remove(project, request).catch(console.error);
+        }
+        throw error;
+      }
+      const { work, said } = make(board.saved, made);
+      change(board, work, said);
+      for (const request of old) {
+        await copies.remove(project, request).catch(console.error);
+      }
+      return made;
+    });
+    opening = Promise.allSettled([opening, swarm]);
+    try {
+      return { tickets: await swarm };
+    } finally {
+      startWaiting(board);
+    }
   };
 
   const message = async (payload: RequestPayload<'messageTicket'>) => {
@@ -691,9 +798,11 @@ export const createBoards = (props: Props) => {
       throw new Error('One merge at a time, please.');
     }
     const { title, id } = asked;
+    const rivals = listRivals(board, asked).map((each) => each.request);
+    const requests = [request, ...rivals];
     const line = board.saved.requests[request]?.commit.trim().split('\n')[0];
     const name = `feat: ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
-    await hold(board, request, MERGING, async () => {
+    await hold(board, requests, MERGING, async () => {
       const done = await copies.merge(project, request, line || name);
       const files = done.conflicts.join(', ');
       if (files) {
@@ -702,12 +811,14 @@ export const createBoards = (props: Props) => {
         const why = `Your folder changed in the same places (${files}), so ${id} goes back to be fitted in.`;
         return say(board, why, id);
       }
-      change(board, finish(board.saved, request));
+      change(board, requests.reduce<Work>(finish, board.saved));
       say(board, `You merged ${listNumbers(ids)}.`, id);
-      await copies.remove(project, request).catch((error) => {
-        const why = `The separate copy could not be removed: ${explain(error)}`;
-        say(board, why, id);
-      });
+      for (const each of requests) {
+        await copies.remove(project, each).catch((error) => {
+          const why = `The separate copy could not be removed: ${explain(error)}`;
+          say(board, why, id);
+        });
+      }
     });
     startWaiting(board);
   };
@@ -715,31 +826,56 @@ export const createBoards = (props: Props) => {
   const discard = async (payload: RequestPayload<'discardTicket'>) => {
     const { project, ticket } = payload;
     const board = await openFree(project, ticket);
-    const { request, ids, tickets: all } = listRequest(board, ticket);
-    if (!ids.length) throw new Error('This ticket is done already.');
-    const runs = [...board.runs.values()].filter(
-      (run) => run.request === request
+    const { request, tickets } = listRequest(board, ticket);
+    if (!tickets.length) throw new Error('This ticket is done already.');
+    const asked = find(board, ticket);
+    const rivals = listRivals(board, asked);
+    const ids = [...tickets, ...rivals].map(({ id }) => id);
+    // The picked one goes last, so you can try again when one is still in use.
+    const requests = [...rivals.map((each) => each.request), request];
+    const swarm = listSwarm(board.saved, asked).map(({ id }) => id);
+    const runs = [...board.runs.values()];
+    const own = runs.filter((run) => requests.includes(run.request));
+    const picks = runs.filter(
+      (run) =>
+        !own.includes(run) &&
+        swarm.includes(run.ticket) &&
+        find(board, run.ticket).isPicking
     );
-    await hold(board, request, LEAVING, async () => {
-      await Promise.all(runs.map((run) => end(run, 'drop')));
-      try {
-        if (board.copies) await copies.remove(project, request);
-      } catch (error) {
-        const open = all.filter(({ state }) =>
-          ['waiting', 'working'].includes(state)
-        );
-        for (const { id } of open) edit(board, id, STOPPED);
-        throw error;
-      }
-      const tickets = board.saved.tickets.filter(({ id }) => !ids.includes(id));
-      const { [request]: _, ...requests } = board.saved.requests;
-      change(board, { tickets, requests });
-      const kept = board.copies
-        ? ''
-        : ' What they changed in your folder stays.';
-      say(board, `You threw away ${listNumbers(ids)}.${kept}`, null);
-    });
-    startWaiting(board);
+    const isGoing = (each: SavedTicket) =>
+      requests.includes(each.request) && each.step !== DONE;
+    try {
+      await hold(board, requests, LEAVING, async () => {
+        await Promise.all([
+          ...own.map((run) => end(run, 'drop')),
+          ...picks.map((run) => end(run, 'again')),
+        ]);
+        try {
+          for (const each of requests) {
+            if (board.copies) await copies.remove(project, each);
+            const left = board.saved.tickets.filter(
+              (one) => one.request !== each || !isGoing(one)
+            );
+            const { [each]: _, ...others } = board.saved.requests;
+            change(board, { tickets: left, requests: others });
+          }
+        } catch (error) {
+          const open = board.saved.tickets.filter(
+            (each) =>
+              isGoing(each) && ['waiting', 'working'].includes(each.state)
+          );
+          for (const { id } of open) edit(board, id, STOPPED);
+          throw error;
+        }
+        const kept = board.copies
+          ? ''
+          : ' What they changed in your folder stays.';
+        const numbers = listNumbers(ids.toSorted((a, b) => a - b));
+        say(board, `You threw away ${numbers}.${kept}`, null);
+      });
+    } finally {
+      startWaiting(board);
+    }
   };
 
   const pause = async ({ project, paused }: RequestPayload<'pauseBoard'>) => {
@@ -776,6 +912,16 @@ export const createBoards = (props: Props) => {
       checkLimit().catch(console.error);
       return describe(board);
     },
+    listTickets: async (page: RequestPayload<'listTickets'>) => {
+      const { project, step, offset, limit } = page;
+      return openPages(await open(project)).list(step, offset, limit);
+    },
+    readTicket: async ({ project, ticket: id }: Payload) => {
+      const board = await open(project);
+      const ticket = openPages(board).find(id);
+      const own = board.asks.filter(({ ticket }) => ticket === id);
+      return ticket && { ...ticket, asks: own };
+    },
     refresh: async (project: string) => {
       const board = await open(project);
       await refresh(board);
@@ -783,6 +929,7 @@ export const createBoards = (props: Props) => {
       startWaiting(board);
     },
     create,
+    startSwarm,
     message,
     pass: async ({ project, ticket }: Payload) => {
       const board = await openFree(project, ticket);
@@ -822,6 +969,8 @@ export const createBoards = (props: Props) => {
         clearTimeout(board.shows);
         for (const run of board.runs.values()) countIn(board, run);
       }
+      // Copies of a swarm that did not start yet are removed again.
+      await opening;
       await Promise.all([...ready].map(({ saving }) => saving));
     },
   };

@@ -7,7 +7,7 @@ import { DONE, KINDS, START } from './steps';
 export const agentNameSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,59}$/, 'Use small letters, numbers and dashes.');
-const slugSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+export const slugSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
 const nameSchema = z.string().trim().min(1).max(30);
 
 /** A column of the board. Its kind says what an agent does there. */
@@ -95,6 +95,10 @@ export const ticketSchema = z.object({
   id: z.number().int().positive(),
   /** The first ticket of the same request. Together they are merged. */
   request: z.number().int().positive(),
+  /** The first ticket's id, the same on all that compete for one request. */
+  swarm: z.number().int().positive().nullable().default(null),
+  /** Chosen from its swarm. Only this one can be merged. */
+  picked: z.boolean().default(false),
   title: z.string(),
   /** Empty until the first agent has picked one. */
   route: z.string().default(''),
@@ -110,6 +114,9 @@ export const ticketSchema = z.object({
   home: z.string().nullable().default(null),
   problem: z.string(),
   agent: z.string().nullable(),
+  /** Null leaves it to each agent, here and for the effort. */
+  model: z.string().min(1).max(100).nullable().default(null),
+  effort: z.enum(EFFORTS).nullable().default(null),
   wish: z.string(),
   brief: z.string(),
   checks: z.array(
@@ -152,11 +159,43 @@ export type LimitSchema = {
   state: 'near' | 'resting' | 'past' | 'full';
 };
 
+/** Another ticket, as far as this one has to name it. */
+export type Mate = Pick<
+  TicketSchema,
+  'id' | 'title' | 'step' | 'state' | 'next'
+>;
+
+/** What depends on other tickets is worked out where all of them are known. */
+export type BoardTicketSchema = TicketSchema & {
+  act: string;
+  changedAt: number;
+  waitsFor: number[];
+  /** Empty while it does not wait for something else to go on. */
+  ready: string;
+  canSwarm: boolean;
+  /** What is left of its request, with itself. */
+  together: Mate[];
+  /** All that go when you throw this one away. */
+  discarded: Mate[];
+};
+
+export type StepPageSchema = {
+  step: string;
+  tickets: BoardTicketSchema[];
+  more: boolean;
+};
+
 export type BoardSchema = {
   project: string;
-  tickets: (TicketSchema & {
-    act: string;
-  })[];
+  /** Every step in order, then `done`, which only has its count. */
+  steps: {
+    id: string;
+    count: number;
+    more: boolean;
+    tickets: BoardTicketSchema[];
+  }[];
+  /** How many waiting tickets could start right now. */
+  next: number;
   asks: { ticket: number; agent: string; ask: AskSchema }[];
   said: SaidSchema[];
   paused: boolean;

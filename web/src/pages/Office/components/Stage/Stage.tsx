@@ -14,7 +14,7 @@ type Props = {
   lit: (step: string) => boolean;
   renderTitle?: (column: Column) => ReactNode;
   renderStep: (step: string) => ReactNode;
-  /** Between the last step and Done. */
+  /** Adds a column for Done, and stands in front of it. */
   end?: ReactNode;
   /** Drawn over the columns. */
   over?: ReactNode;
@@ -35,7 +35,7 @@ export const Stage = ({
 }: Props) => {
   const stage = useRef<HTMLDivElement>(null);
   const floor = useRef<HTMLCanvasElement>(null);
-  const columns = [...steps, { id: DONE, name: 'Done' }];
+  const columns = end ? [...steps, { id: DONE, name: 'Done' }] : steps;
 
   return (
     <div
