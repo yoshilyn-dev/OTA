@@ -24,6 +24,7 @@ import { createCopies } from './copies/createCopies';
 import { createProcesses } from './createProcesses';
 import { createTheme } from './createTheme';
 import { createTray } from './createTray';
+import { createUpdate } from './createUpdate';
 import { handleRequests } from './handleRequests';
 import { createJobs } from './jobs/createJobs';
 import { createProjects } from './projects/createProjects';
@@ -132,6 +133,10 @@ const start = async () => {
   servePage();
   allowMicrophoneOnly();
 
+  const findUpdate = await createUpdate({
+    build: join(import.meta.dirname, '..'),
+    manifest: join(app.getAppPath(), 'package.json'),
+  });
   const theme = await createTheme(join(app.getPath('userData'), 'theme.json'));
   const window = openWindow(theme.findBackground());
   theme.follow(window);
@@ -191,6 +196,21 @@ const start = async () => {
     setup,
     boards,
     jobs,
+    findVersion: async () => ({
+      version: app.getVersion(),
+      next: DEV_PAGE ? null : await findUpdate(),
+      mood: findMood(),
+    }),
+    restart: async () => {
+      if (!(await findUpdate())) {
+        throw new Error('The new version is still being built.');
+      }
+      if (['asking', 'working'].includes(findMood())) {
+        throw new Error('Somebody is still working.');
+      }
+      app.relaunch();
+      app.quit();
+    },
     transcribe,
     isOwnPage,
   });

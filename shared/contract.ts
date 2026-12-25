@@ -52,6 +52,7 @@ const jobIdSchema = z.object({ id: z.uuid() });
 
 export const requestSchemas = {
   appVersion: z.undefined(),
+  restart: z.undefined(),
   account: z.undefined(),
   signIn: z.undefined(),
   models: z.undefined(),
@@ -190,6 +191,13 @@ export type JobSchema = RequestPayload<'startJob'> & {
   endedAt: number | null;
 };
 
+export type VersionSchema = {
+  version: string;
+  /** A newer build than the one that is open. */
+  next: { id: string; version: string } | null;
+  mood: 'asking' | 'working' | 'background' | 'quiet';
+};
+
 export type ChatItem = { id: string } & (
   | { kind: 'you'; text: string; images: number }
   | { kind: 'claude'; text: string }
@@ -253,7 +261,8 @@ export type OfficeEvent = { seq: number; chatId: string } & (
 );
 
 export type RequestResult = {
-  appVersion: { version: string };
+  appVersion: VersionSchema;
+  restart: null;
   account: { plan: string | null };
   signIn: { plan: string | null };
   models: { models: ModelSchema[]; start: HowSchema };

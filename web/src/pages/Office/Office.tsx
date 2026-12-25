@@ -9,6 +9,7 @@ import { Divider } from './components/Divider/Divider';
 import { History } from './components/History/History';
 import { JobSide } from './components/JobSide/JobSide';
 import { Jobs } from './components/Jobs/Jobs';
+import { NewVersion } from './components/NewVersion/NewVersion';
 import { ProjectDetail } from './components/ProjectDetail/ProjectDetail';
 import { Projects } from './components/Projects/Projects';
 import { RunChat } from './components/RunChat/RunChat';
@@ -184,6 +185,7 @@ export const Office = () => {
             />
           )}
         </header>
+        {app.data && <NewVersion {...app.data} />}
         {account.isError && (
           <Problem
             text='Your sign-in could not be checked.'

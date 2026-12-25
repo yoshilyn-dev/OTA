@@ -1,4 +1,4 @@
-import { app, type BrowserWindow, dialog, ipcMain } from 'electron';
+import { type BrowserWindow, dialog, ipcMain } from 'electron';
 import { z } from 'zod';
 
 import type { createBoards } from './board/createBoards';
@@ -17,6 +17,7 @@ import {
   type RequestPayload,
   type RequestResult,
   requestSchemas,
+  type VersionSchema,
 } from '~shared/contract';
 
 type Handlers = {
@@ -36,6 +37,8 @@ type Props = {
   boards: ReturnType<typeof createBoards>;
   jobs: ReturnType<typeof createJobs>;
   transcribe: ReturnType<typeof createTranscriber>;
+  findVersion: () => Promise<VersionSchema>;
+  restart: () => Promise<void>;
   isOwnPage: (url: string) => boolean;
 };
 
@@ -58,7 +61,8 @@ export const handleRequests = (props: Props) => {
     return nothing(boards.refresh(project));
   };
   const handlers: Handlers = {
-    appVersion: () => ({ version: app.getVersion() }),
+    appVersion: props.findVersion,
+    restart: () => nothing(props.restart()),
     account: claude.account,
     signIn: claude.signIn,
     models: claude.models,
