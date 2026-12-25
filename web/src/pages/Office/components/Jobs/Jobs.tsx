@@ -73,35 +73,37 @@ export const Jobs = ({ selected, onSelect }: Props) => {
   return (
     <section ref={page} className='jobs' tabIndex={-1} aria-label='Run'>
       <JobTabs jobs={jobs} selected={id} onSelect={onSelect} />
-      <header>
-        <div>
-          <code>{command}</code>
-          <p role='status'>
-            {`${describeJob(job)}, in ${nameFolder(folder || project)}`}
-          </p>
-        </div>
-        <button
-          type='button'
-          className='button'
-          disabled={isPending}
-          onClickCapture={keepSteady}
-          onClick={() => (isRunning ? stop.mutate(id) : runAgain())}
-        >
-          {isRunning ? 'Stop' : 'Run again'}
-        </button>
-        {!isRunning && (
+      <div className='job-panel'>
+        <header>
+          <div>
+            <code>{command}</code>
+            <p role='status'>
+              {`${describeJob(job)}, in ${nameFolder(folder || project)}`}
+            </p>
+          </div>
           <button
             type='button'
-            className='button line'
+            className='button'
             disabled={isPending}
-            onClick={takeOff}
+            onClickCapture={keepSteady}
+            onClick={() => (isRunning ? stop.mutate(id) : runAgain())}
           >
-            Remove
+            {isRunning ? 'Stop' : 'Run again'}
           </button>
-        )}
-      </header>
-      {error && <Problem text='That did not work.' error={error} />}
-      <Output key={id} id={id} isRunning={isRunning} />
+          {!isRunning && (
+            <button
+              type='button'
+              className='button line'
+              disabled={isPending}
+              onClick={takeOff}
+            >
+              Remove
+            </button>
+          )}
+        </header>
+        {error && <Problem text='That did not work.' error={error} />}
+        <Output key={id} id={id} isRunning={isRunning} />
+      </div>
     </section>
   );
 };
