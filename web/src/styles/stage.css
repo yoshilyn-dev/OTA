@@ -183,6 +183,28 @@
 .done-view > .problem {
   padding-top: 12px;
 }
+.column:has(> .asleep-here) {
+  display: flex;
+  flex-direction: column;
+}
+.asleep-here {
+  flex: 1;
+  padding: 18px 0 24px;
+  color: var(--on-quiet);
+  font-size: 14px;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+  animation: limit-dim 0.3s ease-out;
+}
+/* A long column next to it would push a centered one out of view. */
+.asleep-here > div {
+  position: sticky;
+  top: 38%;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
 .show-more {
   display: block;
   width: 100%;
@@ -563,6 +585,7 @@
 @media (prefers-reduced-motion: reduce) {
   .limit-pop,
   .limit-card,
+  .asleep-here,
   .pal.cheer .mascot,
   .ticket code::after {
     animation: none;

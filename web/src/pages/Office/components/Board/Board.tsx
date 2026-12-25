@@ -4,6 +4,7 @@ import { Pal } from '../Pal/Pal';
 import { Motion } from '../Stage/components/Motion/Motion';
 import { Stage } from '../Stage/Stage';
 
+import { Asleep } from './components/Asleep/Asleep';
 import { type BoardView, BoardViews } from './components/BoardViews/BoardViews';
 import { LimitNote } from './components/LimitNote/LimitNote';
 import { NoTeam } from './components/NoTeam/NoTeam';
@@ -12,6 +13,7 @@ import { Ticket } from './components/Ticket/Ticket';
 import { useCheer } from './hooks/useCheer';
 import { useMail } from './hooks/useMail';
 
+import { Mascot } from '~/components/Mascot/Mascot';
 import { Problem } from '~/components/Problem/Problem';
 import { useBoardQuery } from '~/hooks/queries/boardQueries';
 import { useSetupQuery } from '~/hooks/queries/setupQueries';
@@ -23,6 +25,7 @@ import { findAgentOn } from '~/utils/findAgentOn';
 import type { BoardTicket } from '~/utils/findTicketOf';
 import { formatUntil } from '~/utils/formatUntil';
 import { hasTeam } from '~/utils/hasTeam';
+import { isLive } from '~/utils/isLive';
 import type { SaidSchema } from '~shared/board';
 import { isResting } from '~shared/isResting';
 import { DONE } from '~shared/steps';
@@ -153,6 +156,7 @@ export const Board = ({
     );
   };
   const all = board.steps.reduce((sum, { count }) => sum + count, 0);
+  const open = all - (done ?? 0);
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && selected) onSelect(null);
   };
@@ -179,10 +183,20 @@ export const Board = ({
       )}
       <BoardViews
         view={view}
-        counts={{ open: all - (done ?? 0), done: done ?? 0 }}
+        counts={{ open, done: done ?? 0 }}
         onView={setView}
       />
-      {view === 'open' ? (
+      {view === 'open' && open === 0 ? (
+        <div className='no-team'>
+          <Mascot name='claude' pose='sleep' scale={3} />
+          <h2>{all ? 'No open tickets' : 'No tickets yet'}</h2>
+          <p>
+            {all > 0 && 'All your tickets are done, and are under Done now. '}
+            Type what you want in Live comms to start. It becomes a ticket, and
+            you watch it move here.
+          </p>
+        </div>
+      ) : view === 'open' ? (
         <Stage
           steps={steps}
           places={0}
@@ -196,7 +210,12 @@ export const Board = ({
               {name} <span className='count'>{findStep(id)?.count || ''}</span>
             </>
           )}
-          renderStep={renderStep}
+          renderStep={(id) => (
+            <>
+              {renderStep(id)}
+              {!findStep(id)?.tickets.some(isLive) && <Asleep />}
+            </>
+          )}
         />
       ) : (
         <Motion className='done-view'>

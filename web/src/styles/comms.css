@@ -442,6 +442,7 @@
 .file:has(> .tick) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
 }
 .file > .tick {
   padding: 7px 0;

@@ -5,6 +5,7 @@ import { Checks } from '../../../Checks/Checks';
 import { describeRounds } from '~/utils/describeRounds';
 import { describeTicketHow } from '~/utils/describeTicketHow';
 import type { BoardTicket } from '~/utils/findTicketOf';
+import { isLive } from '~/utils/isLive';
 import { joinWords } from '~/utils/joinWords';
 import { DONE } from '~shared/steps';
 
@@ -35,7 +36,7 @@ export const Ticket = ({
   const { id, title, step, state, act, checks, rounds } = ticket;
   const { waitsFor, ready } = ticket;
   const done = step === DONE;
-  const now = state === 'working' || state === 'yours';
+  const now = isLive(ticket);
   const back = describeRounds(rounds);
   const how = describeTicketHow(ticket);
 
