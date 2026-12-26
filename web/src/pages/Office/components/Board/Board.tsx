@@ -4,7 +4,6 @@ import { Pal } from '../Pal/Pal';
 import { Motion } from '../Stage/components/Motion/Motion';
 import { Stage } from '../Stage/Stage';
 
-import { Asleep } from './components/Asleep/Asleep';
 import { type BoardView, BoardViews } from './components/BoardViews/BoardViews';
 import { LimitNote } from './components/LimitNote/LimitNote';
 import { NoTeam } from './components/NoTeam/NoTeam';
@@ -25,7 +24,6 @@ import { findAgentOn } from '~/utils/findAgentOn';
 import type { BoardTicket } from '~/utils/findTicketOf';
 import { formatUntil } from '~/utils/formatUntil';
 import { hasTeam } from '~/utils/hasTeam';
-import { isLive } from '~/utils/isLive';
 import type { SaidSchema } from '~shared/board';
 import { isResting } from '~shared/isResting';
 import { DONE } from '~shared/steps';
@@ -210,12 +208,7 @@ export const Board = ({
               {name} <span className='count'>{findStep(id)?.count || ''}</span>
             </>
           )}
-          renderStep={(id) => (
-            <>
-              {renderStep(id)}
-              {!findStep(id)?.tickets.some(isLive) && <Asleep />}
-            </>
-          )}
+          renderStep={renderStep}
         />
       ) : (
         <Motion className='done-view'>
