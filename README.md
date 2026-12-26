@@ -29,31 +29,9 @@ your own work.
 
 ![Both limits and the tokens of the last 30 days](docs/usage.png)
 
-## Install the beta
+## Download
 
-You need:
-
-- 64-bit Windows with about 1 GB of free space.
-- A Claude plan to sign in with. API keys are not used.
-- [Git](https://git-scm.com/downloads/win), so that each ticket can get its own
-  separate copy of your project. Without it, agents change the folder itself.
-- For voice input, the
-  [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-  Many computers already have it.
-
-Then:
-
-1. Download the installer from the
-   [latest release](https://github.com/yoshilyn-dev/OTA/releases/latest) and
-   open it.
-2. Windows warns about an unknown app, because the beta is not signed yet.
-   Choose **More info**, then **Run anyway**.
-3. The app installs for your own Windows user and opens by itself. Choose
-   **Sign in** and use your Claude account.
-
-An installed copy does not update itself. To update, run a newer installer. Your
-boards and settings are in `%APPDATA%\office` and stay there, also after you
-remove the app.
+There is no public download yet.
 
 ## Run from source
 
@@ -72,6 +50,7 @@ While you work on the app itself, use `npm run dev` instead.
   (closing the window is not enough), then start it again.
 - **Next to an installed copy:** both use the same data, and only one of them
   can be open at a time.
+- **Your data:** boards and settings are in `%APPDATA%\office`.
 
 ### Voice input
 
@@ -85,6 +64,10 @@ input works.
 2. Download
    [ggml-base.en.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin)
    (148 MB) to `resources/whisper`.
+
+It also needs the
+[Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+Many computers already have it.
 
 ### Make the installer
 
