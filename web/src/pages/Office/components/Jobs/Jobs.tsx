@@ -14,6 +14,7 @@ import {
 } from '~/hooks/queries/jobQueries';
 import { useFocusBack } from '~/hooks/useFocusBack';
 import { useSteadyClicks } from '~/hooks/useSteadyClicks';
+import type { OwnCommand } from '~/utils/addOwnCommand';
 import { describeJob } from '~/utils/describeJob';
 import { nameFolder } from '~/utils/nameFolder';
 
@@ -24,16 +25,26 @@ type Props = {
   project: string;
   isOpen: boolean;
   shown: ShownJob;
+  commands: OwnCommand[];
   onOpen: (isOpen: boolean) => void;
   onShow: (shown: ShownJob) => void;
+  onOwn: (command: OwnCommand) => void;
 };
 
-export const Jobs = ({ project, isOpen, shown, onOpen, onShow }: Props) => {
+export const Jobs = ({
+  project,
+  isOpen,
+  shown,
+  commands,
+  onOpen,
+  onShow,
+  onOwn,
+}: Props) => {
   const { data: jobs = [], ...query } = useJobsQuery();
   const start = useStartJob();
   const stop = useStopJob();
   const remove = useRemoveJob();
-  const [command, setCommand] = useState('');
+  const [text, setText] = useState('');
   const drawer = useRef<HTMLElement>(null);
   const isPending = start.isPending || stop.isPending || remove.isPending;
   useFocusBack(isPending);
@@ -42,15 +53,22 @@ export const Jobs = ({ project, isOpen, shown, onOpen, onShow }: Props) => {
     shown?.kind === 'new'
       ? undefined
       : (jobs.find(({ id }) => id === chosen) ?? jobs.at(-1));
+  const isOwn = commands.some(({ id }) => id === (chosen ?? job?.id));
   const isRunning = job?.state === 'running';
   const keepSteady = useSteadyClicks(String(isRunning));
   const error = start.error ?? stop.error ?? remove.error;
 
   const showJob = (id: string) => onShow({ kind: 'job', id });
+  const showOwn = (command: OwnCommand) => {
+    onOwn(command);
+    showJob(command.id);
+  };
   const runAgain = ({ project, folder, command }: NonNullable<typeof job>) =>
     start.mutate(
       { project, folder, command },
-      { onSuccess: ({ id }) => showJob(id) }
+      {
+        onSuccess: ({ id }) => (isOwn ? showOwn({ id, command }) : showJob(id)),
+      }
     );
   const takeOff = (id: string) =>
     remove.mutate(id, {
@@ -105,49 +123,58 @@ export const Jobs = ({ project, isOpen, shown, onOpen, onShow }: Props) => {
           onRetry={query.refetch}
         />
       )}
-      {isOpen && !job && !query.isPending && (
-        <JobSide
-          key={project}
-          project={project}
-          text={command}
-          onText={setCommand}
-          onSelect={(id) => {
-            showJob(id);
-            drawer.current?.focus();
-          }}
-        />
-      )}
-      {isOpen && job && (
-        <div className='job-panel'>
-          <header>
-            <div>
-              <code>{job.command}</code>
-              <p role='status'>
-                {`${describeJob(job)}, in ${nameFolder(job.folder || job.project)}`}
-              </p>
+      {isOpen && (
+        <div className='job-body'>
+          {(!job || isOwn) && !query.isPending && (
+            <JobSide
+              key={project}
+              project={project}
+              text={text}
+              commands={commands}
+              shown={job?.id}
+              onText={setText}
+              onOwn={showOwn}
+              onSelect={(id) => {
+                showJob(id);
+                drawer.current?.focus();
+              }}
+            />
+          )}
+          {job && (
+            <div className='job-panel'>
+              <header>
+                <div>
+                  <code>{job.command}</code>
+                  <p role='status'>
+                    {`${describeJob(job)}, in ${nameFolder(job.folder || job.project)}`}
+                  </p>
+                </div>
+                <button
+                  type='button'
+                  className='button'
+                  disabled={isPending}
+                  onClickCapture={keepSteady}
+                  onClick={() =>
+                    isRunning ? stop.mutate(job.id) : runAgain(job)
+                  }
+                >
+                  {isRunning ? 'Stop' : 'Run again'}
+                </button>
+                {!isRunning && (
+                  <button
+                    type='button'
+                    className='button line'
+                    disabled={isPending}
+                    onClick={() => takeOff(job.id)}
+                  >
+                    Remove
+                  </button>
+                )}
+              </header>
+              {error && <Problem text='That did not work.' error={error} />}
+              <Output key={job.id} id={job.id} isRunning={isRunning} />
             </div>
-            <button
-              type='button'
-              className='button'
-              disabled={isPending}
-              onClickCapture={keepSteady}
-              onClick={() => (isRunning ? stop.mutate(job.id) : runAgain(job))}
-            >
-              {isRunning ? 'Stop' : 'Run again'}
-            </button>
-            {!isRunning && (
-              <button
-                type='button'
-                className='button line'
-                disabled={isPending}
-                onClick={() => takeOff(job.id)}
-              >
-                Remove
-              </button>
-            )}
-          </header>
-          {error && <Problem text='That did not work.' error={error} />}
-          <Output key={job.id} id={job.id} isRunning={isRunning} />
+          )}
         </div>
       )}
     </section>

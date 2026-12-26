@@ -92,11 +92,19 @@
   stroke: none;
   animation: breathe 1.2s ease-in-out infinite alternate;
 }
+.job-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
 .job-panel {
   display: flex;
   flex: 1;
   flex-direction: column;
-  min-height: 0;
+  min-width: 0;
+}
+.job-side + .job-panel {
+  border-left: 1px solid #2a2a2a;
 }
 .jobs > .problem {
   padding: 4px 26px 10px;
@@ -184,6 +192,12 @@
   scrollbar-color: var(--edge) transparent;
   scrollbar-width: thin;
 }
+/* Its command's output stands beside it. */
+.job-side:has(+ .job-panel) {
+  flex: 0 0 40%;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 18px;
+}
 .job-side > div > :first-child {
   margin-top: 0;
 }
@@ -203,20 +217,44 @@
   font-weight: 600;
   font-size: 14.5px;
 }
-.own-command {
+.job-side .own-command {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: 1ch;
+  min-height: 92px;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  border: 1px solid #333;
+  border-radius: 12px;
+  background: #0b0b0b;
+  font: 400 13.5px / 1.45 var(--mono);
+  cursor: text;
 }
-.own-command input {
+.job-side .own-command:focus-within {
+  border-color: var(--quiet);
+}
+.job-side .own-command span {
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--added);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.own-command b {
+  color: var(--quiet);
+  font-weight: 400;
+}
+.job-side .own-command input {
   flex: 1;
   min-width: 0;
-  padding: 9px 14px;
+  padding: 0;
   border: 0;
-  border-radius: 12px;
-  background: var(--soft);
+  background: none;
   color: var(--ink);
-  font: 400 13.5px / 1.45 var(--mono);
+  caret-shape: block;
+}
+.job-side .own-command input:focus-visible {
+  outline: 0;
 }
 .scripts li {
   display: grid;
@@ -260,6 +298,23 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 18px;
     padding: 6px 18px 18px;
+  }
+  .job-body {
+    flex-direction: column;
+  }
+  .job-side:has(+ .job-panel) {
+    flex-basis: 45%;
+  }
+  .job-side:has(+ .job-panel) .own-command {
+    min-height: 0;
+  }
+  .job-side + .job-panel {
+    min-height: 0;
+    border-top: 1px solid #2a2a2a;
+    border-left: 0;
+  }
+  .job-side + .job-panel > header > div {
+    flex-basis: 120px;
   }
   .job-bar kbd {
     display: none;

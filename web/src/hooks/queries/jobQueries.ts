@@ -30,11 +30,17 @@ export const useOutputQuery = (id: string, isRunning: boolean) =>
     refetchInterval: isRunning && OUTPUT_EVERY,
   });
 
-export const useStartJob = () => {
+type Started = RequestPayload<'startJob'> & { id: string };
+
+/** `onStarted` comes before the list is read again. */
+export const useStartJob = (onStarted?: (job: Started) => void) => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (job: RequestPayload<'startJob'>) => askOffice('startJob', job),
-    onSuccess: () => client.invalidateQueries({ queryKey }),
+    onSuccess: ({ id }, job) => {
+      onStarted?.({ ...job, id });
+      return client.invalidateQueries({ queryKey });
+    },
   });
 };
 
